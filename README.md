@@ -25,7 +25,7 @@ cd C:\subflow                     # 指向 D:\字幕生成\android 的英文路�
 
 产物：`dist/subflow-0.3.0-20261128-debug.apk`（标准版）、`dist/subflow-0.3.0-20261128-offline-debug.apk`（离线版）。
 
-**文档入口**：[进度看板](docs/22-进度看板.md) · [路线图](docs/11-路线图.md) · [当前状态](docs/14-当前状态.md) · [新对话交接](docs/08-新对话交接.md) · [全部文档](docs/00-文档索引.md)
+**文档入口**：[更新日志](CHANGELOG.md) · [进度看板](docs/22-进度看板.md) · [路线图](docs/11-路线图.md) · [当前状态](docs/14-当前状态.md) · [新对话交接](docs/08-新对话交接.md) · [全部文档](docs/00-文档索引.md)
 
 ---
 
