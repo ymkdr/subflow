@@ -1,0 +1,116 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "com.subflow.app"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "com.subflow.app"
+        minSdk = 26
+        targetSdk = 37
+        versionCode = 4
+        versionName = "0.3.0"
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            // Release ships arm64 only (that is every real phone). The emulator
+            // needs x86_64, so the debug build keeps both; the 8.6.10 native
+            // libs are large enough that carrying x86_64 in release costs ~37 MB.
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    buildTypes {
+        debug {
+            ndk {
+                abiFilters.clear()
+                abiFilters += listOf("arm64-v8a", "x86_64")
+            }
+        }
+        release {
+            isMinifyEnabled = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+    }
+
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2026.02.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
+
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-ui:1.11.1")
+
+    // Prebuilt sherpa-onnx runtime (Apache-2.0) with arm64-v8a / x86_64 libs.
+    // 8.6.10: native libs are 16 KB page aligned (required since Android 15).
+    implementation("com.bihe0832.android:lib-sherpa-onnx:8.6.10")
+
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+}
+
+// ---------------------------------------------------------------------------
+// Offline build (SF-112)
+//
+//   .\gradlew.bat -PsubflowOfflineModel=D:\path\with\model.int8.onnx+tokens.txt \
+//       -PsubflowOfflineModelId=paraformer :app:assembleDebug
+//
+// The model is copied into assets/bundled-model/<id>/ and installed by the app
+// on first run, so users on restricted networks never have to download it.
+// ---------------------------------------------------------------------------
+val offlineModelSource = providers.gradleProperty("subflowOfflineModel").orNull
+if (offlineModelSource != null) {
+    val offlineModelId = providers.gradleProperty("subflowOfflineModelId").orNull ?: "paraformer"
+    // AGP rejects Provider-typed asset dirs, so resolve to a plain File first.
+    val generatedAssets = layout.buildDirectory.dir("generated/bundledModel").get().asFile
+    val copyBundledModel = tasks.register<Copy>("copyBundledModel") {
+        from(offlineModelSource) {
+            include("model.int8.onnx", "tokens.txt")
+        }
+        into(File(generatedAssets, "bundled-model/" + offlineModelId))
+    }
+    android.sourceSets.getByName("main").assets.srcDir(generatedAssets)
+    tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }
+        .configureEach { dependsOn(copyBundledModel) }
+}

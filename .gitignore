@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+prototype/out/
+prototype/demo_out/
+prototype/*.wav
+
+# Android
+.gradle/
+.kotlin/
+build/
+local.properties
+*.apk
+*.aab
+captures/
+
+# Models / media
+models/
+*.wav
+*.mp4
+*.mkv
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local working dirs (models, extracted audio, frames)
+.tmp-*/
+docs/evidence/eval/

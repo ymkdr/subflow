@@ -1,0 +1,241 @@
+package com.subflow.app.ui
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.subflow.app.data.GenerationHub
+import com.subflow.app.data.GenerationStatus
+import com.subflow.app.data.SubtitleCue
+import com.subflow.app.data.SubtitleRepository
+
+private sealed interface AppScreen {
+    data object Home : AppScreen
+    data class Player(
+        val uri: Uri,
+        val name: String,
+        val cues: List<SubtitleCue> = emptyList(),
+        val subtitleName: String = "",
+    ) : AppScreen
+    data class Generate(val uri: Uri, val name: String, val audioOnly: Boolean) : AppScreen
+    data object Settings : AppScreen
+    data class Result(val name: String, val cues: List<SubtitleCue>) : AppScreen
+}
+
+@Composable
+fun SubFlowApp() {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val initialUri = activity?.intent?.data
+    val initialName = initialUri?.let {
+        SubtitleRepository.displayName(context, it) ?: "本地视频"
+    } ?: ""
+
+    val recognition = remember { com.subflow.app.data.RecognitionSettings(context) }
+    val translationSettings = remember { com.subflow.app.data.TranslationSettings(context) }
+    var language by remember { mutableStateOf(recognition.language) }
+    val translationSummary = run {
+        val preset = translationSettings.preset()
+        if (translationSettings.apiKey().isBlank() && preset.requiresKey) {
+            "翻译：未配置（点右上角齿轮）"
+        } else {
+            "翻译：" + preset.displayName + " · " + translationSettings.effectiveModel()
+        }
+    }
+
+    var screen by remember {
+        mutableStateOf<AppScreen>(
+            if (initialUri != null) AppScreen.Player(initialUri, initialName) else AppScreen.Home,
+        )
+    }
+
+    val playPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            val name = SubtitleRepository.displayName(context, uri) ?: "本地视频"
+            screen = AppScreen.Player(uri, name)
+        }
+    }
+
+    val generatePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            val name = SubtitleRepository.displayName(context, uri) ?: "本地视频"
+            val mime = context.contentResolver.getType(uri).orEmpty()
+            val audioOnly = mime.startsWith("audio/") ||
+                name.substringAfterLast('.', "").lowercase() in setOf("wav", "mp3", "m4a", "aac", "flac", "ogg")
+            // Start the foreground service here, while the activity is still in
+            // the foreground: Android rejects FGS starts from the background,
+            // and locking the screen right after the picker used to lose the job.
+            val spec = com.subflow.app.data.ModelSelection.specFor(recognition.language)
+            if (com.subflow.app.data.ModelManager.isInstalled(context, spec)) {
+                runCatching {
+                    com.subflow.app.service.GenerationService.start(context, uri, name, audioOnly)
+                }
+            }
+            screen = AppScreen.Generate(uri, name, audioOnly)
+        }
+    }
+
+    // If the generation finishes while the UI is gone (screen off, app sent to
+    // background, activity recreated), open the result when the user is back in
+    // the app instead of leaving them on the home screen with the notification
+    // already dismissed.
+    var resumed by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumed = true
+            if (event == Lifecycle.Event.ON_PAUSE) resumed = false
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val generationStatus by GenerationHub.status.collectAsState()
+    LaunchedEffect(generationStatus, resumed) {
+        if (!resumed) return@LaunchedEffect
+        if (screen !is AppScreen.Home) return@LaunchedEffect
+        val uri = GenerationHub.lastVideoUri ?: return@LaunchedEffect
+        if (generationStatus is GenerationStatus.Done && GenerationHub.resultConsumed) {
+            return@LaunchedEffect
+        }
+        when (val current = generationStatus) {
+            // Tapping the notification while the service is still running must
+            // land on the progress screen, not on the home screen.
+            is GenerationStatus.Running -> {
+                screen = AppScreen.Generate(uri, GenerationHub.lastVideoName, GenerationHub.lastAudioOnly)
+            }
+            is GenerationStatus.Done -> {
+                GenerationHub.resultConsumed = true
+                screen = if (GenerationHub.lastAudioOnly) {
+                    AppScreen.Result(GenerationHub.lastVideoName, current.cues)
+                } else {
+                    AppScreen.Player(
+                        uri = uri,
+                        name = GenerationHub.lastVideoName,
+                        cues = current.cues,
+                        subtitleName = "AI 字幕",
+                    )
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    // System back / edge-swipe must go up one level, not leave the app.
+    // PlayerScreen installs its own handler (pause + back), so it is excluded.
+    BackHandler(
+        enabled = screen is AppScreen.Settings ||
+            screen is AppScreen.Generate ||
+            screen is AppScreen.Result,
+    ) {
+        screen = AppScreen.Home
+    }
+
+    AnimatedContent(
+        targetState = screen,
+        transitionSpec = {
+            // Going deeper slides in from the right; coming back slides in from
+            // the left. Without this, switching screens looked like an instant
+            // jump rather than a navigation.
+            val forward = targetState != AppScreen.Home
+            val enter = tween<androidx.compose.ui.unit.IntOffset>(durationMillis = 260)
+            val exit = tween<androidx.compose.ui.unit.IntOffset>(durationMillis = 240)
+            if (forward) {
+                (slideInHorizontally(enter) { width -> width / 5 } +
+                    fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(exit) { width -> -width / 10 } +
+                        fadeOut(tween(180)))
+            } else {
+                (slideInHorizontally(enter) { width -> -width / 5 } +
+                    fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(exit) { width -> width / 10 } +
+                        fadeOut(tween(180)))
+            }
+        },
+        label = "screen",
+    ) { current ->
+        when (current) {
+        AppScreen.Home -> HomeScreen(
+            onPickVideo = { playPicker.launch(arrayOf("video/*")) },
+            onGenerate = { generatePicker.launch(arrayOf("video/*", "audio/*")) },
+            onOpenSettings = { screen = AppScreen.Settings },
+            language = language,
+            onLanguageChange = { picked ->
+                language = picked
+                recognition.language = picked
+            },
+            translationSummary = translationSummary,
+        )
+        AppScreen.Settings -> SettingsScreen(onBack = { screen = AppScreen.Home })
+        is AppScreen.Player -> PlayerScreen(
+            videoUri = current.uri,
+            videoName = current.name,
+            initialCues = current.cues,
+            initialSubtitleName = current.subtitleName,
+            onBack = { screen = AppScreen.Home },
+        )
+        is AppScreen.Generate -> GenerateScreen(
+            videoUri = current.uri,
+            videoName = current.name,
+            audioOnly = current.audioOnly,
+            onBack = { screen = AppScreen.Home },
+            onReady = { cues ->
+                GenerationHub.resultConsumed = true
+                screen = if (current.audioOnly) {
+                    AppScreen.Result(current.name, cues)
+                } else {
+                    AppScreen.Player(
+                        uri = current.uri,
+                        name = current.name,
+                        cues = cues,
+                        subtitleName = "AI 字幕",
+                    )
+                }
+            },
+        )
+        is AppScreen.Result -> ResultScreen(
+            title = current.name,
+            cues = current.cues,
+            onBack = { screen = AppScreen.Home },
+        )
+        }
+    }
+}
