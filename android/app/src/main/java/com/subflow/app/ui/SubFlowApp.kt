@@ -31,6 +31,8 @@ import com.subflow.app.data.GenerationStatus
 import com.subflow.app.data.SubtitleCue
 import com.subflow.app.data.SubtitleRepository
 
+private enum class PickMode { PLAY, GENERATE }
+
 private sealed interface AppScreen {
     data object Home : AppScreen
     data class Player(
@@ -41,6 +43,7 @@ private sealed interface AppScreen {
     ) : AppScreen
     data class Generate(val uri: Uri, val name: String, val audioOnly: Boolean) : AppScreen
     data object Settings : AppScreen
+    data class Picker(val mode: PickMode) : AppScreen
     data class Result(val name: String, val cues: List<SubtitleCue>) : AppScreen
 }
 
@@ -71,8 +74,10 @@ fun SubFlowApp() {
         )
     }
 
+    // ACTION_GET_CONTENT instead of OPEN_DOCUMENT: some vendor "Files" apps
+    // (e.g. version 45.0.0.8 on the tester's device) crash on OPEN_DOCUMENT.
     val playPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
+        contract = ActivityResultContracts.GetContent(),
     ) { uri ->
         if (uri != null) {
             runCatching {
@@ -87,7 +92,7 @@ fun SubFlowApp() {
     }
 
     val generatePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
+        contract = ActivityResultContracts.GetContent(),
     ) { uri ->
         if (uri != null) {
             runCatching {
@@ -164,7 +169,8 @@ fun SubFlowApp() {
     BackHandler(
         enabled = screen is AppScreen.Settings ||
             screen is AppScreen.Generate ||
-            screen is AppScreen.Result,
+            screen is AppScreen.Result ||
+            screen is AppScreen.Picker,
     ) {
         screen = AppScreen.Home
     }
@@ -194,8 +200,8 @@ fun SubFlowApp() {
     ) { current ->
         when (current) {
         AppScreen.Home -> HomeScreen(
-            onPickVideo = { playPicker.launch(arrayOf("video/*")) },
-            onGenerate = { generatePicker.launch(arrayOf("video/*", "audio/*")) },
+            onPickVideo = { screen = AppScreen.Picker(PickMode.PLAY) },
+            onGenerate = { screen = AppScreen.Picker(PickMode.GENERATE) },
             onOpenSettings = { screen = AppScreen.Settings },
             language = language,
             onLanguageChange = { picked ->
@@ -205,6 +211,34 @@ fun SubFlowApp() {
             translationSummary = translationSummary,
         )
         AppScreen.Settings -> SettingsScreen(onBack = { screen = AppScreen.Home })
+        is AppScreen.Picker -> MediaPickerScreen(
+            title = if (current.mode == PickMode.PLAY) "选择视频" else "选择要生成字幕的视频",
+            onBack = { screen = AppScreen.Home },
+            onPick = { media ->
+                val name = media.name
+                if (current.mode == PickMode.PLAY) {
+                    screen = AppScreen.Player(media.uri, name)
+                } else {
+                    val spec = com.subflow.app.data.ModelSelection.specFor(recognition.language)
+                    if (com.subflow.app.data.ModelManager.isInstalled(context, spec)) {
+                        runCatching {
+                            com.subflow.app.service.GenerationService.start(
+                                context, media.uri, name, media.audioOnly,
+                            )
+                        }
+                    }
+                    screen = AppScreen.Generate(media.uri, name, media.audioOnly)
+                }
+            },
+            onSystemPicker = {
+                screen = AppScreen.Home
+                if (current.mode == PickMode.PLAY) {
+                    playPicker.launch("video/*")
+                } else {
+                    generatePicker.launch("*/*")
+                }
+            },
+        )
         is AppScreen.Player -> PlayerScreen(
             videoUri = current.uri,
             videoName = current.name,
