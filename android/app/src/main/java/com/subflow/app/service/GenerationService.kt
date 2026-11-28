@@ -89,7 +89,7 @@ class GenerationService : Service() {
         var wav: File? = null
         try {
             val language = RecognitionSettings(applicationContext).language
-            val spec = ModelSelection.specFor(language)
+            val spec = ModelSelection.resolveFor(applicationContext, language)
             publish("检查模型…", 0.02f)
             if (!ModelManager.isInstalled(applicationContext, spec)) {
                 throw IllegalStateException("模型未安装，请回到应用里下载。")
