@@ -108,7 +108,7 @@ fun SubFlowApp() {
             // Start the foreground service here, while the activity is still in
             // the foreground: Android rejects FGS starts from the background,
             // and locking the screen right after the picker used to lose the job.
-            val spec = com.subflow.app.data.ModelSelection.specFor(recognition.language)
+            val spec = com.subflow.app.data.ModelSelection.resolveFor(context, recognition.language)
             if (com.subflow.app.data.ModelManager.isInstalled(context, spec)) {
                 runCatching {
                     com.subflow.app.service.GenerationService.start(context, uri, name, audioOnly)
@@ -219,7 +219,7 @@ fun SubFlowApp() {
                 if (current.mode == PickMode.PLAY) {
                     screen = AppScreen.Player(media.uri, name)
                 } else {
-                    val spec = com.subflow.app.data.ModelSelection.specFor(recognition.language)
+                    val spec = com.subflow.app.data.ModelSelection.resolveFor(context, recognition.language)
                     if (com.subflow.app.data.ModelManager.isInstalled(context, spec)) {
                         runCatching {
                             com.subflow.app.service.GenerationService.start(

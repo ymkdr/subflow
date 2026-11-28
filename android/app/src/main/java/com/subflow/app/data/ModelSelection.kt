@@ -15,6 +15,27 @@ object ModelSelection {
         else -> ModelCatalog.SENSEVOICE_SMALL
     }
 
+    /**
+     * Preferred model for a language, degraded when it is not usable.
+     *
+     * Chinese prefers the small Chinese-only model, but the offline build ships
+     * SenseVoice only, so "Chinese" must fall back to SenseVoice instead of
+     * asking the user to download 78 MB that is not in the package.
+     */
+    fun resolve(language: AsrLanguage, isAvailable: (ModelSpec) -> Boolean): ModelSpec {
+        val preferred = specFor(language)
+        if (isAvailable(preferred)) return preferred
+        val multilingual = ModelCatalog.SENSEVOICE_SMALL
+        if (preferred != multilingual && isAvailable(multilingual)) return multilingual
+        return preferred
+    }
+
+    /** Convenience wrapper: treats installed and bundled models as usable. */
+    fun resolveFor(context: Context, language: AsrLanguage): ModelSpec =
+        resolve(language) { spec ->
+            ModelManager.isInstalled(context, spec) || BundledModel.isAvailable(context, spec)
+        }
+
     fun sizeHint(language: AsrLanguage): String =
         if (language == AsrLanguage.ZH) "中文模型 · 约 78 MB" else "多语言模型 · 约 228 MB"
 }

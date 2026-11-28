@@ -9,15 +9,15 @@
 | 文件 | 大小 | 用途 |
 |---|---|---|
 | **SubFlow-0.3.0-latest.apk** | 84.7 MB | **首选**。首次使用需下载模型（中文 78 MB / 多语言 228 MB）；已含内置文件选择器 |
-| SubFlow-0.3.0-offline-latest.apk | 155.7 MB | 离线版，内置**中文**模型，不需要下载；日剧/英语仍需另下多语言模型 |
+| SubFlow-0.3.0-offline-latest.apk | 313.6 MB | **离线版，内置多语言模型**（中/日/英/韩/粤），装上即用，不下载任何模型 |
 | SubFlow-0.3.0-release-unsigned.apk | 43.4 MB | 发布用，**未签名，不能直接安装**（需要签名后才能分发） |
 
 ## 怎么选
 
 - 能正常上网 → 用 `SubFlow-0.3.0-latest.apk`；
 - 手机下载模型很慢/没网 → 用 `SubFlow-0.3.0-offline-latest.apk`；
-- 只想看中文视频 → 离线版够用；
-- 要看日剧/英语 → 两个版本都需要再下载多语言模型（228 MB）。
+- 看日剧/英语又不想下载 → **必须用离线版**；标准版仍要下 228 MB 多语言模型；
+- 只存中文 → 标准版下 78 MB 中文模型即可，包体更小。
 
 ## 这一版有什么
 
@@ -34,10 +34,19 @@
 | subflow-0.3.0-debug.apk | 0.3.0 最早构建 |
 | subflow-0.3.0-20261128-debug.apk / -offline-debug.apk | 当日中间构建 |
 | subflow-0.3.0-pickerfix-debug.apk | 仅把系统选择器换成 GET_CONTENT（华为仍崩） |
-| subflow-0.3.0-builtinpicker-debug.apk | 内置选择器首个构建（与 latest 内容相同） |
+| subflow-0.3.0-builtinpicker-debug.apk | 内置选择器首个构建（旧 latest） |
+| SubFlow-0.3.0-offline-chinese-only.apk | 旧离线版：只内置中文模型（155.7 MB） |
+| SubFlow-0.3.0-latest-before-sensevoice-offline.apk | 加多语言离线包之前的标准版 |
 | subflow-0.3-offline-debug.apk | 旧离线包（189.5 MB） |
 
-## 命名约定（以后照这个来）
+## 发布约定（2026-11-28 定）",
+"",
+"- **每个版本固定两个安装包**：标准版（联网下载模型）+ 离线版（内置模型）；",
+"- 两个包**功能完全一致**，唯一差别是模型是否自带；",
+"- 文件选择统一走**内置选择器**，系统选择器只作兜底；",
+"- 标准版命名 `SubFlow-<版本>-latest.apk`，离线版 `SubFlow-<版本>-offline-latest.apk`。",
+"",
+"## 命名约定（以后照这个来）
 
 ```text
 dist/

@@ -19,6 +19,25 @@ class ModelSelectionTest {
     }
 
     @Test
+    fun chineseFallsBackToSenseVoiceWhenOnlyItIsAvailable() {
+        val onlySenseVoice: (ModelSpec) -> Boolean = { it == ModelCatalog.SENSEVOICE_SMALL }
+        assertEquals(ModelCatalog.SENSEVOICE_SMALL, ModelSelection.resolve(AsrLanguage.ZH, onlySenseVoice))
+    }
+
+    @Test
+    fun chinesePrefersParaformerWhenAvailable() {
+        val both: (ModelSpec) -> Boolean = { true }
+        assertEquals(ModelCatalog.PARAFORMER_ZH, ModelSelection.resolve(AsrLanguage.ZH, both))
+    }
+
+    @Test
+    fun japaneseAlwaysUsesSenseVoice() {
+        val neither: (ModelSpec) -> Boolean = { false }
+        assertEquals(ModelCatalog.SENSEVOICE_SMALL, ModelSelection.resolve(AsrLanguage.JA, neither))
+        assertEquals(ModelCatalog.SENSEVOICE_SMALL, ModelSelection.resolve(AsrLanguage.JA, { true }))
+    }
+
+    @Test
     fun hintsMatchTheModel() {
         assertEquals("中文模型 · 约 78 MB", ModelSelection.sizeHint(AsrLanguage.ZH))
         assertEquals("多语言模型 · 约 228 MB", ModelSelection.sizeHint(AsrLanguage.JA))

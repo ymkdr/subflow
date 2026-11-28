@@ -67,7 +67,7 @@ fun GenerateScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val language = remember { RecognitionSettings(context) }.language
-    val spec = ModelSelection.specFor(language)
+    val spec = ModelSelection.resolveFor(context, language)
 
     var modelMissing by remember { mutableStateOf(!ModelManager.isInstalled(context, spec)) }
     var installing by remember { mutableStateOf(false) }
