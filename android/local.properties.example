@@ -1,0 +1,2 @@
+# Copy to local.properties and replace the SDK path.
+sdk.dir=C\:\\Users\\<you>\\AppData\\Local\\Android\\Sdk

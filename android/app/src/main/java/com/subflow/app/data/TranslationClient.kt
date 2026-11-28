@@ -1,0 +1,244 @@
+package com.subflow.app.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+data class HttpResponse(val code: Int, val body: String)
+
+/** Seam for tests: the client never talks to a socket directly. */
+interface HttpTransport {
+    fun post(url: String, headers: Map<String, String>, body: String): HttpResponse
+}
+
+class UrlConnectionTransport : HttpTransport {
+    override fun post(url: String, headers: Map<String, String>, body: String): HttpResponse {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 20_000
+            readTimeout = 120_000
+            headers.forEach { (name, value) -> setRequestProperty(name, value) }
+        }
+        return try {
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            HttpResponse(code, stream?.bufferedReader()?.use { it.readText() }.orEmpty())
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+
+data class TranslationRequest(
+    val baseUrl: String,
+    val model: String,
+    val apiKey: String,
+    val targetLanguage: String = "简体中文",
+    val maxLinesPerBatch: Int = 15,
+    val maxCharsPerBatch: Int = 1200,
+)
+
+data class TranslationResult(
+    /** Same length as the input; null means that line failed and keeps its source text. */
+    val translations: List<String?>,
+    val failedBatches: Int,
+    val totalTokens: Int,
+)
+
+/**
+ * OpenAI-compatible translation client.
+ *
+ * Token discipline (asked for by the project owner):
+ * - blank lines are skipped entirely;
+ * - identical lines are translated once and reused;
+ * - lines are packed into batches by count and by characters;
+ * - only a failed batch is retried, never the successful ones.
+ */
+class TranslationClient(
+    private val transport: HttpTransport = UrlConnectionTransport(),
+    private val maxRetries: Int = 2,
+) {
+
+    suspend fun translate(
+        texts: List<String>,
+        request: TranslationRequest,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): TranslationResult = withContext(Dispatchers.IO) {
+        require(request.baseUrl.isNotBlank()) { "请先填写 Base URL" }
+        require(request.model.isNotBlank()) { "请先填写模型名" }
+
+        val output = arrayOfNulls<String>(texts.size)
+        val cache = HashMap<String, String>()
+        var failed = 0
+        var tokens = 0
+        var done = 0
+
+        // Blanks are filled in; identical lines are sent once and reused.
+        val uniqueTexts = linkedMapOf<String, MutableList<Int>>()
+        for (index in texts.indices) {
+            val text = texts[index].trim()
+            when {
+                text.isEmpty() -> {
+                    output[index] = ""
+                    done++
+                }
+                cache.containsKey(text) -> {
+                    output[index] = cache[text]
+                    done++
+                }
+                else -> uniqueTexts.getOrPut(text) { mutableListOf() }.add(index)
+            }
+        }
+
+        val keys = uniqueTexts.keys.toList()
+        var cursor = 0
+        while (cursor < keys.size) {
+            val batch = ArrayList<String>()
+            var chars = 0
+            while (cursor < keys.size && batch.size < request.maxLinesPerBatch) {
+                val line = keys[cursor]
+                if (batch.isNotEmpty() && chars + line.length > request.maxCharsPerBatch) break
+                batch += line
+                chars += line.length
+                cursor++
+            }
+
+            val parsed = requestWithRetry(batch, request)
+            if (parsed == null) {
+                // Keep the source text for these lines; the rest still proceeds.
+                failed++
+            } else {
+                if (parsed.tokens > 0) tokens += parsed.tokens
+                for ((offset, line) in batch.withIndex()) {
+                    val translated = parsed.translations[offset]?.trim().orEmpty()
+                    if (translated.isEmpty()) continue
+                    cache[line] = translated
+                    uniqueTexts[line]?.forEach { index -> output[index] = translated }
+                }
+            }
+            done += batch.sumOf { uniqueTexts[it]?.size ?: 0 }
+            onProgress(done, texts.size)
+        }
+
+        TranslationResult(translations = output.toList(), failedBatches = failed, totalTokens = tokens)
+    }
+
+    private data class BatchResult(val translations: List<String?>, val tokens: Int)
+
+    private fun requestWithRetry(lines: List<String>, request: TranslationRequest): BatchResult? {
+        var lastError: Throwable? = null
+        for (attempt in 0..maxRetries) {
+            try {
+                return requestOnce(lines, request)
+            } catch (t: Throwable) {
+                lastError = t
+                if (attempt < maxRetries) Thread.sleep(600L * (attempt + 1))
+            }
+        }
+        if (lastError != null) {
+            // Caller degrades to the source text; do not abort the whole run.
+        }
+        return null
+    }
+
+    private fun requestOnce(lines: List<String>, request: TranslationRequest): BatchResult {
+        val payload = JSONObject()
+            .put("model", request.model)
+            .put("messages", buildMessages(lines, request.targetLanguage))
+            .put("response_format", JSONObject().put("type", "json_object"))
+            .put("temperature", 0.2)
+            .put("max_tokens", 4096)
+
+        val headers = mutableMapOf(
+            "Content-Type" to "application/json; charset=utf-8",
+        )
+        if (request.apiKey.isNotBlank()) {
+            headers["Authorization"] = "Bearer " + request.apiKey.trim()
+        }
+
+        val response = transport.post(
+            TranslationPresets.endpointFor(request.baseUrl),
+            headers,
+            payload.toString(),
+        )
+        if (response.code !in 200..299) {
+            error("HTTP " + response.code + "：" + response.body.take(200))
+        }
+
+        val root = JSONObject(response.body)
+        val content = root.optJSONArray("choices")
+            ?.optJSONObject(0)
+            ?.optJSONObject("message")
+            ?.optString("content")
+            .orEmpty()
+        if (content.isBlank()) error("返回内容为空")
+
+        val map = TranslationParser.parse(content)
+        val result = lines.indices.map { map[it] }
+        if (result.all { it == null }) error("没有解析到任何译文")
+
+        val tokens = root.optJSONObject("usage")?.optInt("total_tokens", 0) ?: 0
+        return BatchResult(result, tokens)
+    }
+
+    private fun buildMessages(lines: List<String>, targetLanguage: String): JSONArray {
+        val source = JSONArray()
+        lines.forEachIndexed { index, line ->
+            source.put(JSONObject().put("id", index).put("text", line))
+        }
+        val system = "你是专业的影视字幕译者。把用户给出的字幕逐条翻译成" + targetLanguage + "。" +
+            "只输出 JSON，不要解释、不要 Markdown。"
+        val user = "请逐条翻译下面的字幕，保持 id 一一对应，不要合并、拆分或增删条目。\n" +
+            "译文要口语化、简洁，保留人名、数字和专有名词。\n" +
+            "输出格式必须严格为：{\"translations\":[{\"id\":0,\"zh\":\"译文\"}]}\n" +
+            "字幕：\n" + source.toString()
+        return JSONArray()
+            .put(JSONObject().put("role", "system").put("content", system))
+            .put(JSONObject().put("role", "user").put("content", user))
+    }
+}
+
+/** Applies translations to cues without ever losing the source text. */
+object TranslationMerger {
+    fun merge(cues: List<SubtitleCue>, result: TranslationResult): List<SubtitleCue> =
+        cues.mapIndexed { index, cue ->
+            val line = result.translations.getOrNull(index)
+            if (line.isNullOrBlank()) cue else cue.copy(translation = line)
+        }
+}
+
+/** Parses the model's JSON, tolerating code fences and chatty prefixes. */
+object TranslationParser {
+    fun parse(content: String): Map<Int, String> {
+        var text = content.trim()
+        if (text.startsWith("```")) {
+            text = text.removePrefix("```json").removePrefix("```").trim()
+            if (text.endsWith("```")) text = text.dropLast(3).trim()
+        }
+        val start = text.indexOf('{')
+        val end = text.lastIndexOf('}')
+        if (start >= 0 && end > start) text = text.substring(start, end + 1)
+
+        val root = JSONObject(text)
+        val array = root.optJSONArray("translations")
+            ?: throw IllegalArgumentException("返回 JSON 中没有 translations 数组")
+        val result = linkedMapOf<Int, String>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val id = item.optInt("id", -1)
+            if (id < 0) continue
+            val translated = item.optString("zh")
+                .ifBlank { item.optString("text") }
+                .ifBlank { item.optString("translation") }
+                .trim()
+            if (translated.isNotEmpty()) result[id] = translated
+        }
+        return result
+    }
+}

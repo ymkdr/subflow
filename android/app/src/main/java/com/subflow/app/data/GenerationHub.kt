@@ -1,0 +1,40 @@
+package com.subflow.app.data
+
+import android.net.Uri
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Where the current generation is. Shared between the foreground service
+ * (which does the work) and the UI (which only renders it), so leaving the
+ * screen no longer kills the job.
+ */
+sealed interface GenerationStatus {
+    data object Idle : GenerationStatus
+    data class Running(val stage: String, val progress: Float) : GenerationStatus
+    data class Done(val cues: List<SubtitleCue>, val note: String? = null) : GenerationStatus
+    data class Failed(val message: String) : GenerationStatus
+}
+
+object GenerationHub {
+    private val _status = MutableStateFlow<GenerationStatus>(GenerationStatus.Idle)
+    val status: StateFlow<GenerationStatus> = _status.asStateFlow()
+
+    /** What was being generated, so the UI can reopen the result later. */
+    var lastVideoUri: Uri? = null
+    var lastVideoName: String = ""
+    var lastAudioOnly: Boolean = false
+
+    /** True once the UI has opened the finished result. */
+    var resultConsumed: Boolean = false
+
+    fun publish(status: GenerationStatus) {
+        if (status is GenerationStatus.Running) resultConsumed = false
+        _status.value = status
+    }
+
+    fun reset() {
+        _status.value = GenerationStatus.Idle
+    }
+}

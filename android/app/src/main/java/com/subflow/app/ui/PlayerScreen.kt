@@ -1,0 +1,358 @@
+package com.subflow.app.ui
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.SaveAlt
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.subflow.app.data.LoadedSubtitle
+import com.subflow.app.data.PlayerPreferences
+import com.subflow.app.data.SubtitleCue
+import com.subflow.app.data.SubtitleDisplayMode
+import com.subflow.app.data.SubtitleParser
+import com.subflow.app.data.SubtitlePosition
+import com.subflow.app.data.SrtWriter
+import com.subflow.app.data.SubtitleRepository
+import com.subflow.app.data.SubtitleStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+fun PlayerScreen(
+    videoUri: Uri,
+    videoName: String,
+    initialCues: List<SubtitleCue> = emptyList(),
+    initialSubtitleName: String = "",
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val preferences = remember { PlayerPreferences(context) }
+    var style by remember { mutableStateOf(preferences.load()) }
+    // Keyed by the video: without the key a second video kept the previous
+    // subtitles because Compose reused the remembered state.
+    var cues by remember(videoUri) { mutableStateOf(initialCues) }
+    var subtitleName by remember(videoUri) { mutableStateOf(initialSubtitleName) }
+    var positionMs by remember { mutableLongStateOf(0L) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showTranslate by remember { mutableStateOf(false) }
+    var playbackError by remember { mutableStateOf<String?>(null) }
+
+    val renderersFactory = remember(context) {
+        // Some devices expose a broken hardware decoder first; fall back to
+        // another codec instead of failing the whole playback.
+        DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+    }
+
+    val exoPlayer = remember(videoUri, renderersFactory) {
+        ExoPlayer.Builder(context, renderersFactory).build().apply {
+            setMediaItem(MediaItem.fromUri(videoUri))
+            prepare()
+            playWhenReady = true
+        }
+    }
+
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                playbackError = "当前设备无法解码该视频（" + error.errorCodeName + "）。"
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    playbackError = null
+                }
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+
+    LaunchedEffect(exoPlayer) {
+        while (true) {
+            positionMs = exoPlayer.currentPosition
+            delay(80)
+        }
+    }
+
+    LaunchedEffect(style) {
+        preferences.save(style)
+    }
+
+    BackHandler {
+        exoPlayer.pause()
+        onBack()
+    }
+
+    val subtitlePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            scope.launch {
+                SubtitleRepository.load(context, uri)
+                    .onSuccess { loaded: LoadedSubtitle ->
+                        cues = loaded.cues
+                        subtitleName = loaded.name
+                        snackbar.showSnackbar("已加载 " + loaded.cues.size + " 条字幕")
+                    }
+                    .onFailure { throwable ->
+                        snackbar.showSnackbar(throwable.message ?: "字幕加载失败")
+                    }
+            }
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/x-subrip"),
+    ) { uri ->
+        if (uri != null && cues.isNotEmpty()) {
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                            SrtWriter.write(cues, output, style.displayMode)
+                        } ?: error("无法写入文件")
+                    }
+                }.onSuccess {
+                    snackbar.showSnackbar("字幕已导出")
+                }.onFailure { throwable ->
+                    snackbar.showSnackbar(throwable.message ?: "导出失败")
+                }
+            }
+        }
+    }
+
+    val lookupPosition = positionMs + style.offsetMs
+    val currentCue = remember(cues, lookupPosition) {
+        SubtitleParser.findCue(cues, lookupPosition)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    player = exoPlayer
+                    useController = true
+                    controllerShowTimeoutMs = 3_500
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                }
+            },
+            update = { it.player = exoPlayer },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        SubtitleOverlay(
+            cue = currentCue,
+            style = style,
+            modifier = Modifier
+                .align(
+                    if (style.position == SubtitlePosition.TOP) Alignment.TopCenter else Alignment.BottomCenter,
+                )
+                .padding(
+                    top = if (style.position == SubtitlePosition.TOP) 92.dp else 0.dp,
+                    bottom = if (style.position == SubtitlePosition.BOTTOM) 104.dp else 0.dp,
+                ),
+        )
+
+        val error = playbackError
+        if (error != null) {
+            Text(
+                text = "播放失败：" + error + "\n可以换一个编码更常见的 MP4（H.264/AAC）再试。",
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 28.dp)
+                    .padding(bottom = 220.dp)
+                    .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(12.dp))
+                    .padding(16.dp),
+                color = Color(0xFFFFB4AB),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+
+        if (cues.isEmpty()) {
+            Text(
+                text = "未加载字幕 · 点击右上角字幕图标导入 SRT",
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 92.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                color = Color(0xFFD7DCE6),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent),
+                    ),
+                )
+                .statusBarsPadding()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = {
+                exoPlayer.pause()
+                onBack()
+            }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = videoName,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (subtitleName.isNotBlank()) {
+                    Text(
+                        text = subtitleName + " · " + cues.size + " 条",
+                        color = Color(0xFFC7CEDA),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            IconButton(onClick = { subtitlePicker.launch(arrayOf("*/*")) }) {
+                Icon(Icons.Filled.Subtitles, contentDescription = "导入字幕", tint = Color.White)
+            }
+            IconButton(onClick = {
+                if (cues.isEmpty()) {
+                    scope.launch { snackbar.showSnackbar("请先导入 SRT 字幕") }
+                } else {
+                    showTranslate = true
+                }
+            }) {
+                Icon(Icons.Filled.Translate, contentDescription = "翻译字幕", tint = Color.White)
+            }
+            IconButton(onClick = {
+                if (cues.isEmpty()) {
+                    scope.launch { snackbar.showSnackbar("没有可导出的字幕") }
+                } else {
+                    exportLauncher.launch(SrtWriter.suggestedName(videoName))
+                }
+            }) {
+                Icon(Icons.Filled.SaveAlt, contentDescription = "导出 SRT", tint = Color.White)
+            }
+            IconButton(onClick = { showSettings = true }) {
+                Icon(Icons.Filled.Settings, contentDescription = "字幕设置", tint = Color.White)
+            }
+        }
+
+        SnackbarHost(
+            hostState = snackbar,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 72.dp),
+        )
+    }
+
+    if (showSettings) {
+        SettingsSheet(
+            style = style,
+            onStyleChange = { style = it },
+            onDismiss = { showSettings = false },
+        )
+    }
+
+    if (showTranslate) {
+        TranslateDialog(
+            cues = cues,
+            onDismiss = { showTranslate = false },
+            onTranslated = { translated ->
+                cues = translated
+                style = style.copy(displayMode = SubtitleDisplayMode.TRANSLATION)
+                showTranslate = false
+                scope.launch { snackbar.showSnackbar("翻译完成，已保留原时间轴") }
+            },
+        )
+    }
+}
