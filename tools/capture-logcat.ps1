@@ -37,7 +37,7 @@ if ($WaitSeconds -gt 0) {
     Write-Host ("等待 " + $WaitSeconds + " 秒…")
     Start-Sleep -Seconds $WaitSeconds
 } else {
-    Read-Host "做完后按 Enter 抓取"
+    Read-Host "生成完成后再按 Enter（不要提前按，提前按只会抓到一半日志）"
 }
 
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
@@ -47,6 +47,11 @@ $log = & $adb logcat -d -v threadtime
 $log | Out-File -FilePath $all -Encoding utf8
 $log | Select-String -Pattern "stage=|GenerationService|AndroidRuntime|com.subflow.app|FATAL" |
     Out-File -FilePath $filtered -Encoding utf8
+
+$stageCount = ($log | Select-String -Pattern "stage=").Count
+if ($stageCount -lt 2) {
+    Write-Host ("警告：只抓到 " + $stageCount + " 行 stage=，可能生成还没结束就按了 Enter；请重新跑一次。")
+}
 
 Write-Host ""
 Write-Host "已保存："
