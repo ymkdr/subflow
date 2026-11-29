@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.subflow.app.data.SubtitleCue
+import com.subflow.app.data.SubtitleDisplayMode
 import com.subflow.app.data.SubtitleTiming
 import java.util.Locale
 
@@ -47,11 +49,13 @@ import java.util.Locale
 fun SubtitleEditorSheet(
     cues: List<SubtitleCue>,
     positionMs: Long,
+    initialMode: SubtitleDisplayMode = SubtitleDisplayMode.TRANSLATION,
     onCuesChange: (List<SubtitleCue>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var edited by remember { mutableStateOf(cues) }
     var selected by remember { mutableIntStateOf(0) }
+    var mode by remember { mutableStateOf(initialMode) }
 
     fun apply(next: List<SubtitleCue>) {
         edited = next
@@ -96,6 +100,24 @@ fun SubtitleEditorSheet(
 
             HorizontalDivider(Modifier.padding(vertical = 10.dp))
 
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = mode == SubtitleDisplayMode.SOURCE,
+                    onClick = { mode = SubtitleDisplayMode.SOURCE },
+                    label = { Text("原文") },
+                )
+                FilterChip(
+                    selected = mode == SubtitleDisplayMode.TRANSLATION,
+                    onClick = { mode = SubtitleDisplayMode.TRANSLATION },
+                    label = { Text("译文") },
+                )
+                FilterChip(
+                    selected = mode == SubtitleDisplayMode.BILINGUAL,
+                    onClick = { mode = SubtitleDisplayMode.BILINGUAL },
+                    label = { Text("双语") },
+                )
+            }
+
             Text("整体平移", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ShiftButton("-0.5s") { apply(SubtitleTiming.shiftAll(edited, -500)) }
@@ -135,11 +157,25 @@ fun SubtitleEditorSheet(
                     OutlinedTextField(
                         value = cue.text,
                         onValueChange = { value -> updateSelected(cue.copy(text = value)) },
-                        label = { Text("字幕文字") },
+                        label = { Text("原文") },
                         minLines = 1,
                         maxLines = 3,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (cue.translation != null || mode != SubtitleDisplayMode.SOURCE) {
+                        OutlinedTextField(
+                            value = cue.translation.orEmpty(),
+                            onValueChange = { value ->
+                                updateSelected(
+                                    cue.copy(translation = value.takeIf { it.isNotBlank() }),
+                                )
+                            },
+                            label = { Text("译文（播放时显示）") },
+                            minLines = 1,
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     if (selected < edited.lastIndex) {
                         TextButton(onClick = {
                             val next = edited[selected + 1]
@@ -181,7 +217,7 @@ fun SubtitleEditorSheet(
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                item.displayText(com.subflow.app.data.SubtitleDisplayMode.SOURCE),
+                                item.displayText(mode),
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 2,
                             )

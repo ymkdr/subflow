@@ -362,6 +362,7 @@ fun PlayerScreen(
         SubtitleEditorSheet(
             cues = cues,
             positionMs = positionMs,
+            initialMode = style.displayMode,
             onCuesChange = { edited ->
                 cues = edited
                 SubtitleEditStore.save(videoUri.toString(), editBase, edited)
