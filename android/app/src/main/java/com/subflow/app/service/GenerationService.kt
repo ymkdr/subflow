@@ -89,6 +89,8 @@ class GenerationService : Service() {
         GenerationHub.lastVideoUri = uri
         GenerationHub.lastVideoName = name
         GenerationHub.lastAudioOnly = audioOnly
+        // Clear any Done from the previous video before the UI can observe it.
+        GenerationHub.publish(GenerationStatus.Running("准备中…", 0f))
         startForeground(NOTIFICATION_ID, buildNotification("准备中…", 0))
         acquireWakeLock()
         job?.cancel()
@@ -103,6 +105,7 @@ class GenerationService : Service() {
             val recognition = RecognitionSettings(applicationContext)
             val language = recognition.language
             val vadMode = recognition.vadMode
+            Log.i(TAG, "vadMode=" + vadMode + " language=" + language)
             val spec = ModelSelection.resolveFor(applicationContext, language)
             publish("检查模型…", 0.02f)
             if (!ModelManager.isInstalled(applicationContext, spec)) {
@@ -218,7 +221,7 @@ class GenerationService : Service() {
 
             GenerationStore.clear(applicationContext, key, language)
             runCatching { target.delete() }
-            GenerationHub.publish(GenerationStatus.Done(cues, note))
+            GenerationHub.publish(GenerationStatus.Done(cues, note, key))
             notify("完成", "共 " + cues.size + " 条字幕", 100)
         } catch (t: Throwable) {
             // Cancellation is expected; everything else gets an actionable text.
