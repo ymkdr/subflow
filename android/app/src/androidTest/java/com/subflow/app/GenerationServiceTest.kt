@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.subflow.app.data.GenerationHub
+import com.subflow.app.data.GenerationStore
 import com.subflow.app.data.GenerationStatus
 import com.subflow.app.data.ModelCatalog
 import com.subflow.app.data.ModelManager
@@ -63,6 +64,33 @@ class GenerationServiceTest {
         }
         assertTrue("did not finish", done != null)
         assertTrue("no cues", done!!.cues.isNotEmpty())
+    }
+
+    @Test
+    fun cancelKeepsCheckpointForRetry() {
+        val wav = File(context.getExternalFilesDir(null), "clip1.wav")
+        assumeTrue("clip1.wav not pushed", wav.isFile)
+        assumeTrue(
+            "multilingual model not installed",
+            ModelManager.isInstalled(context, ModelCatalog.SENSEVOICE_SMALL),
+        )
+        val language = com.subflow.app.data.RecognitionSettings(context).language
+        GenerationStore.clear(context, Uri.fromFile(wav).toString(), language)
+
+        GenerationHub.reset()
+        GenerationService.start(
+            context, Uri.fromFile(wav), "clip1.wav", audioOnly = true, skipTranslation = true,
+        )
+        Thread.sleep(4_000)
+        GenerationService.cancel(context)
+        Thread.sleep(3_000)
+
+        assertTrue(
+            "cancel should publish a failure",
+            GenerationHub.status.value is GenerationStatus.Failed,
+        )
+        val checkpoint = GenerationStore.load(context, Uri.fromFile(wav).toString(), language)
+        assertTrue("checkpoint should survive cancel", checkpoint != null && checkpoint.doneChunks > 0)
     }
 
     @Test
