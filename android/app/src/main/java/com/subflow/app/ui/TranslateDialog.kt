@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.subflow.app.data.GlossaryStore
 import com.subflow.app.data.SubtitleCue
 import com.subflow.app.data.TranslationClient
 import com.subflow.app.data.TranslationRequest
@@ -37,6 +38,7 @@ fun TranslateDialog(
 ) {
     val context = LocalContext.current
     val settings = remember { TranslationSettings(context) }
+    val glossary = remember { GlossaryStore(context).terms() }
     var running by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf(0 to cues.size) }
@@ -107,6 +109,7 @@ fun TranslateDialog(
                                     baseUrl = settings.effectiveBaseUrl(),
                                     model = model,
                                     apiKey = settings.apiKey(),
+                                    glossary = glossary,
                                 ),
                             ) { done, total -> progress = done to total }
                         }.onSuccess { result ->

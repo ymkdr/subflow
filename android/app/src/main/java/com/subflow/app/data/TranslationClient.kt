@@ -42,6 +42,8 @@ data class TranslationRequest(
     val targetLanguage: String = "简体中文",
     val maxLinesPerBatch: Int = 15,
     val maxCharsPerBatch: Int = 1200,
+    /** Source → target names that must be used consistently. */
+    val glossary: List<GlossaryTerm> = emptyList(),
 )
 
 data class TranslationResult(
@@ -150,7 +152,7 @@ class TranslationClient(
     private fun requestOnce(lines: List<String>, request: TranslationRequest): BatchResult {
         val payload = JSONObject()
             .put("model", request.model)
-            .put("messages", buildMessages(lines, request.targetLanguage))
+            .put("messages", buildMessages(lines, request.targetLanguage, request.glossary))
             .put("response_format", JSONObject().put("type", "json_object"))
             .put("temperature", 0.2)
             .put("max_tokens", 4096)
@@ -187,15 +189,28 @@ class TranslationClient(
         return BatchResult(result, tokens)
     }
 
-    private fun buildMessages(lines: List<String>, targetLanguage: String): JSONArray {
+    private fun buildMessages(
+        lines: List<String>,
+        targetLanguage: String,
+        glossary: List<GlossaryTerm>,
+    ): JSONArray {
         val source = JSONArray()
         lines.forEachIndexed { index, line ->
             source.put(JSONObject().put("id", index).put("text", line))
         }
         val system = "你是专业的影视字幕译者。把用户给出的字幕逐条翻译成" + targetLanguage + "。" +
             "只输出 JSON，不要解释、不要 Markdown。"
+        val glossaryLine = if (glossary.isEmpty()) {
+            ""
+        } else {
+            "术语表（出现源词时必须使用对应译名）：\n" +
+                glossary.take(60).joinToString("\n") { term ->
+                    term.source + " → " + term.target
+                } + "\n"
+        }
         val user = "请逐条翻译下面的字幕，保持 id 一一对应，不要合并、拆分或增删条目。\n" +
             "译文要口语化、简洁，保留人名、数字和专有名词。\n" +
+            glossaryLine +
             "输出格式必须严格为：{\"translations\":[{\"id\":0,\"zh\":\"译文\"}]}\n" +
             "字幕：\n" + source.toString()
         return JSONArray()

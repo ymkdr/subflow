@@ -26,6 +26,7 @@ import com.subflow.app.data.GenerationStore
 import com.subflow.app.data.MediaIdentity
 import com.subflow.app.data.MediaIdentityReader
 import com.subflow.app.data.GenerationStatus
+import com.subflow.app.data.GlossaryStore
 import com.subflow.app.data.ModelManager
 import com.subflow.app.data.ModelSelection
 import com.subflow.app.data.RecognitionSettings
@@ -222,6 +223,7 @@ class GenerationService : Service() {
                         baseUrl = translation.effectiveBaseUrl(),
                         model = translation.effectiveModel(),
                         apiKey = translation.apiKey(),
+                        glossary = GlossaryStore(applicationContext).terms(),
                     ),
                 ) { done, total ->
                     publish("翻译为中文…", 0.85f + 0.15f * done / total.coerceAtLeast(1))

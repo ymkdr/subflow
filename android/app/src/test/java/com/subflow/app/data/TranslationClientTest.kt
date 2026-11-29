@@ -110,6 +110,22 @@ class TranslationClientTest {
     }
 
     @Test
+    fun putsGlossaryIntoThePrompt() = runTest {
+        var body = ""
+        val transport = FakeTransport { _, captured ->
+            body = captured
+            reply(translations(1))
+        }
+        val client = TranslationClient(transport, maxRetries = 0)
+        client.translate(
+            listOf("Kubera appears"),
+            request().copy(glossary = listOf(GlossaryTerm("Kubera", "库贝拉"))),
+        )
+        assertTrue("prompt has no glossary: " + body, body.contains("术语表"))
+        assertTrue(body.contains("Kubera → 库贝拉"))
+    }
+
+    @Test
     fun parsesFencedAndNoisyJson() {
         val map = TranslationParser.parse("```json\n{\"translations\":[{\"id\":0,\"zh\":\"你好\"}]}\n```")
         assertEquals("你好", map[0])
