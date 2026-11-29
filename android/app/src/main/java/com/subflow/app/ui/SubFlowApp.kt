@@ -139,12 +139,13 @@ fun SubFlowApp() {
 
     var pendingCheckpoint by remember { mutableStateOf<com.subflow.app.data.GenerationCheckpoint?>(null) }
     val generationStatus by GenerationHub.status.collectAsState()
+    val autoOpenRunning by GenerationHub.autoOpenRunning.collectAsState()
     LaunchedEffect(resumed, generationStatus) {
         if (resumed) {
             pendingCheckpoint = com.subflow.app.data.GenerationStore.list(context).firstOrNull()
         }
     }
-    LaunchedEffect(generationStatus, resumed) {
+    LaunchedEffect(generationStatus, resumed, autoOpenRunning) {
         if (!resumed) return@LaunchedEffect
         if (screen !is AppScreen.Home) return@LaunchedEffect
         val uri = GenerationHub.lastVideoUri ?: return@LaunchedEffect
@@ -155,7 +156,13 @@ fun SubFlowApp() {
             // Tapping the notification while the service is still running must
             // land on the progress screen, not on the home screen.
             is GenerationStatus.Running -> {
-                screen = AppScreen.Generate(uri, GenerationHub.lastVideoName, GenerationHub.lastAudioOnly)
+                // Back from the progress screen keeps the job alive but must not
+                // immediately drag the user back into it.
+                if (autoOpenRunning) {
+                    screen = AppScreen.Generate(
+                        uri, GenerationHub.lastVideoName, GenerationHub.lastAudioOnly,
+                    )
+                }
             }
             is GenerationStatus.Done -> {
                 // The Done may be from video A while B is already starting;
@@ -185,6 +192,11 @@ fun SubFlowApp() {
             screen is AppScreen.Result ||
             screen is AppScreen.Picker,
     ) {
+        if (screen is AppScreen.Generate) {
+            // Leaving the progress screen should not cancel the foreground job;
+            // it keeps running and can be reopened from the notification.
+            GenerationHub.onUserLeftRunningScreen()
+        }
         screen = AppScreen.Home
     }
 
@@ -303,7 +315,10 @@ fun SubFlowApp() {
             videoUri = current.uri,
             videoName = current.name,
             audioOnly = current.audioOnly,
-            onBack = { screen = AppScreen.Home },
+            onBack = {
+                GenerationHub.onUserLeftRunningScreen()
+                screen = AppScreen.Home
+            },
             onReady = { cues ->
                 GenerationHub.resultConsumed = true
                 screen = if (current.audioOnly) {

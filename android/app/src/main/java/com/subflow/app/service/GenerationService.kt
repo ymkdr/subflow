@@ -72,6 +72,7 @@ class GenerationService : Service() {
             return START_NOT_STICKY
         }
         val uri = intent?.getStringExtra(EXTRA_URI)?.let(Uri::parse)
+        Log.i(TAG, "start uri=" + uri + " current=" + currentUri + " active=" + (job?.isActive == true))
         // Re-entering the screen must not restart a job that is already running.
         if (uri != null && uri.toString() == currentUri && job?.isActive == true) {
             return START_NOT_STICKY
@@ -134,6 +135,7 @@ class GenerationService : Service() {
             }
 
             wav = target
+            val audioStarted = System.currentTimeMillis()
             if (resume != null) {
                 publish("继续上次进度（已识别 " + resume.doneChunks + " 段）…", 0.28f)
             } else {
@@ -148,6 +150,8 @@ class GenerationService : Service() {
                     }
                 }
             }
+            Log.i(TAG, "stage=audio ms=" + (System.currentTimeMillis() - audioStarted) +
+                " bytes=" + target.length())
 
             publish("加载本地语音模型…", 0.28f)
             engine = AsrEngineFactory.create(
@@ -159,6 +163,7 @@ class GenerationService : Service() {
             engineRef = engine
 
             publish("识别语音（本地）…", 0.3f)
+            val asrStarted = System.currentTimeMillis()
             val result = engine.transcribe(
                 AsrRequest(
                     wavFile = target,
@@ -187,6 +192,8 @@ class GenerationService : Service() {
                 ),
             )
 
+            Log.i(TAG, "stage=asr ms=" + (System.currentTimeMillis() - asrStarted) +
+                " segments=" + result.segments.size)
             publish("生成字幕时间轴…", 0.82f)
             var cues = AsrCueBuilder.build(result.segments)
             if (cues.isEmpty()) {
@@ -203,6 +210,7 @@ class GenerationService : Service() {
             var note: String? = null
             if (canTranslate) {
                 publish("翻译为中文…", 0.85f)
+                val translateStarted = System.currentTimeMillis()
                 val translated = TranslationClient().translate(
                     texts = cues.map { it.text },
                     request = TranslationRequest(
@@ -213,6 +221,8 @@ class GenerationService : Service() {
                 ) { done, total ->
                     publish("翻译为中文…", 0.85f + 0.15f * done / total.coerceAtLeast(1))
                 }
+                Log.i(TAG, "stage=translate ms=" + (System.currentTimeMillis() - translateStarted) +
+                    " cues=" + cues.size + " failed=" + translated.failedBatches)
                 if (translated.failedBatches > 0) {
                     note = "有 " + translated.failedBatches + " 批翻译失败，这些字幕保留原文。"
                 }
@@ -283,7 +293,8 @@ class GenerationService : Service() {
         ensureChannel()
         val open = PendingIntent.getActivity(
             this, 0,
-            Intent(this, MainActivity::class.java),
+            Intent(this, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_OPEN_GENERATION, true),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val cancel = PendingIntent.getService(
@@ -373,6 +384,7 @@ class GenerationService : Service() {
             skipTranslation: Boolean = false,
             restart: Boolean = false,
         ) {
+            GenerationHub.onNewGenerationStarted()
             val intent = Intent(context, GenerationService::class.java).apply {
                 putExtra(EXTRA_URI, uri.toString())
                 putExtra(EXTRA_NAME, name)

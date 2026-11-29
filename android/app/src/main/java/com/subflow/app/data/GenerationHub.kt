@@ -30,6 +30,26 @@ object GenerationHub {
     private val _status = MutableStateFlow<GenerationStatus>(GenerationStatus.Idle)
     val status: StateFlow<GenerationStatus> = _status.asStateFlow()
 
+    /**
+     * Auto-navigation to the progress screen is useful when the user taps the
+     * notification, but it must not trap them after they press Back. Backing out
+     * clears this flag; a new job or a notification tap sets it again.
+     */
+    private val _autoOpenRunning = MutableStateFlow(true)
+    val autoOpenRunning: StateFlow<Boolean> = _autoOpenRunning.asStateFlow()
+
+    fun onUserLeftRunningScreen() {
+        _autoOpenRunning.value = false
+    }
+
+    fun onUserRequestedRunningScreen() {
+        _autoOpenRunning.value = true
+    }
+
+    fun onNewGenerationStarted() {
+        _autoOpenRunning.value = true
+    }
+
     /** What was being generated, so the UI can reopen the result later. */
     var lastVideoUri: Uri? = null
     var lastVideoName: String = ""
