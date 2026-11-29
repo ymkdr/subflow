@@ -19,7 +19,10 @@ import com.subflow.app.data.AsrEngine
 import com.subflow.app.data.AsrEngineFactory
 import com.subflow.app.data.AsrRequest
 import com.subflow.app.data.AudioExtractor
+import com.subflow.app.data.AsrResume
+import com.subflow.app.data.GenerationCheckpoint
 import com.subflow.app.data.GenerationHub
+import com.subflow.app.data.GenerationStore
 import com.subflow.app.data.GenerationStatus
 import com.subflow.app.data.ModelManager
 import com.subflow.app.data.ModelSelection
@@ -50,6 +53,7 @@ class GenerationService : Service() {
     private var job: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var skipTranslation = false
+    private var restart = false
     private var currentUri: String? = null
     private var lastProgress = -1
 
@@ -68,6 +72,7 @@ class GenerationService : Service() {
         val name = intent?.getStringExtra(EXTRA_NAME).orEmpty()
         val audioOnly = intent?.getBooleanExtra(EXTRA_AUDIO_ONLY, false) ?: false
         skipTranslation = intent?.getBooleanExtra(EXTRA_SKIP_TRANSLATION, false) ?: false
+        restart = intent?.getBooleanExtra(EXTRA_RESTART, false) ?: false
         if (uri == null) {
             stopSelf()
             return START_NOT_STICKY
@@ -95,16 +100,36 @@ class GenerationService : Service() {
                 throw IllegalStateException("模型未安装，请回到应用里下载。")
             }
 
-            publish(if (audioOnly) "读取音频…" else "提取音轨…", 0.05f)
-            val target = File(cacheDir, "asr_input.wav")
-            wav = target
-            if (audioOnly && name.endsWith(".wav", ignoreCase = true)) {
-                applicationContext.contentResolver.openInputStream(uri)?.use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
-                } ?: error("无法读取音频文件")
+            // Resume only for the same video, same language, and with the
+            // extracted audio still on disk.
+            val key = uri.toString()
+            val target = GenerationStore.wavFile(applicationContext, key)
+            val existing = if (restart) null else GenerationStore.load(applicationContext)
+            val resumable = existing != null &&
+                existing.uri == key &&
+                existing.language == language.name &&
+                File(existing.wavPath).isFile &&
+                existing.doneChunks > 0
+            val resume = if (resumable) {
+                AsrResume(existing!!.doneChunks, existing.segments)
             } else {
-                AudioExtractor.extract(applicationContext, uri, target) { p ->
-                    publish("提取音轨…", 0.05f + p * 0.2f)
+                GenerationStore.clear(applicationContext)
+                null
+            }
+
+            wav = target
+            if (resume != null) {
+                publish("继续上次进度（已识别 " + resume.doneChunks + " 段）…", 0.28f)
+            } else {
+                publish(if (audioOnly) "读取音频…" else "提取音轨…", 0.05f)
+                if (audioOnly && name.endsWith(".wav", ignoreCase = true)) {
+                    applicationContext.contentResolver.openInputStream(uri)?.use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    } ?: error("无法读取音频文件")
+                } else {
+                    AudioExtractor.extract(applicationContext, uri, target) { p ->
+                        publish("提取音轨…", 0.05f + p * 0.2f)
+                    }
                 }
             }
 
@@ -113,9 +138,28 @@ class GenerationService : Service() {
 
             publish("识别语音（本地）…", 0.3f)
             val result = engine.transcribe(
-                AsrRequest(wavFile = target, language = language) { p ->
-                    publish("识别语音（本地）…", 0.3f + p * 0.5f)
-                },
+                AsrRequest(
+                    wavFile = target,
+                    language = language,
+                    onProgress = { p -> publish("识别语音（本地）…", 0.3f + p * 0.5f) },
+                    resume = resume,
+                    onCheckpoint = { done, segments ->
+                        GenerationStore.save(
+                            applicationContext,
+                            GenerationCheckpoint(
+                                uri = key,
+                                videoName = name,
+                                audioOnly = audioOnly,
+                                language = language.name,
+                                wavPath = target.absolutePath,
+                                doneChunks = done,
+                                totalChunks = 0,
+                                segments = segments,
+                                updatedAt = System.currentTimeMillis(),
+                            ),
+                        )
+                    },
+                ),
             )
 
             publish("生成字幕时间轴…", 0.82f)
@@ -150,6 +194,8 @@ class GenerationService : Service() {
                 cues = TranslationMerger.merge(cues, translated)
             }
 
+            GenerationStore.clear(applicationContext)
+            runCatching { target.delete() }
             GenerationHub.publish(GenerationStatus.Done(cues, note))
             notify("完成", "共 " + cues.size + " 条字幕", 100)
         } catch (t: Throwable) {
@@ -274,6 +320,7 @@ class GenerationService : Service() {
         const val EXTRA_NAME = "name"
         const val EXTRA_AUDIO_ONLY = "audio_only"
         const val EXTRA_SKIP_TRANSLATION = "skip_translation"
+        const val EXTRA_RESTART = "restart"
 
         fun start(
             context: Context,
@@ -281,12 +328,14 @@ class GenerationService : Service() {
             name: String,
             audioOnly: Boolean,
             skipTranslation: Boolean = false,
+            restart: Boolean = false,
         ) {
             val intent = Intent(context, GenerationService::class.java).apply {
                 putExtra(EXTRA_URI, uri.toString())
                 putExtra(EXTRA_NAME, name)
                 putExtra(EXTRA_AUDIO_ONLY, audioOnly)
                 putExtra(EXTRA_SKIP_TRANSLATION, skipTranslation)
+                putExtra(EXTRA_RESTART, restart)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

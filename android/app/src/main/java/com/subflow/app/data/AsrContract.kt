@@ -55,11 +55,20 @@ data class AsrSegment(
     val lang: AsrLanguage? = null,
 )
 
+/** Where a previous run stopped, so recognition can continue. */
+data class AsrResume(
+    val doneChunks: Int,
+    val segments: List<AsrSegment>,
+)
+
 /** Everything an engine needs for one transcription run. */
 data class AsrRequest(
     val wavFile: File,
     val language: AsrLanguage = AsrLanguage.AUTO,
     val onProgress: (Float) -> Unit = {},
+    val resume: AsrResume? = null,
+    /** Called after each chunk with all segments so far, for checkpointing. */
+    val onCheckpoint: (doneChunks: Int, segments: List<AsrSegment>) -> Unit = { _, _ -> },
 )
 
 data class AsrResult(

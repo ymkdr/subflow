@@ -25,6 +25,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.subflow.app.data.BundledModel
 import com.subflow.app.data.GenerationHub
+import com.subflow.app.data.GenerationStore
 import com.subflow.app.data.GenerationStatus
 import com.subflow.app.data.ModelDownloader
 import com.subflow.app.data.ModelManager
@@ -52,6 +54,7 @@ import com.subflow.app.data.RecognitionSettings
 import com.subflow.app.data.SubtitleCue
 import com.subflow.app.service.GenerationService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -192,6 +195,23 @@ fun GenerateScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val resumable = remember(videoUri) {
+                    GenerationStore.load(context)?.uri == videoUri.toString()
+                }
+                if (resumable) {
+                    TextButton(onClick = {
+                        GenerationService.cancel(context)
+                        GenerationHub.reset()
+                        scope.launch {
+                            delay(500)
+                            GenerationService.start(
+                                context, videoUri, videoName, audioOnly, restart = true,
+                            )
+                        }
+                    }) {
+                        Text("放弃上次进度，重新开始")
+                    }
+                }
             }
 
             if (modelMissing) {
