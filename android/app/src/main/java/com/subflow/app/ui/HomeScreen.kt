@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -47,6 +48,8 @@ fun HomeScreen(
     onOpenSettings: () -> Unit = {},
     language: AsrLanguage = AsrLanguage.AUTO,
     onLanguageChange: (AsrLanguage) -> Unit = {},
+    strongBackgroundAudio: Boolean = false,
+    onStrongBackgroundChange: (Boolean) -> Unit = {},
     translationSummary: String = "",
     pendingName: String? = null,
     pendingDone: Int = 0,
@@ -169,6 +172,28 @@ fun HomeScreen(
                     label = { Text(label) },
                 )
             }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "强背景音模式（实验）",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White,
+                )
+                Text(
+                    "游戏录屏、强 BGM 时更准；对话为主的视频建议关闭。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF9AA1AE),
+                )
+            }
+            Switch(
+                checked = strongBackgroundAudio,
+                onCheckedChange = onStrongBackgroundChange,
+            )
         }
         Spacer(Modifier.height(10.dp))
         OutlinedButton(

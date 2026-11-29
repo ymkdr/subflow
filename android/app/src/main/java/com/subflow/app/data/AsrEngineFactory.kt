@@ -1,6 +1,7 @@
 package com.subflow.app.data
 
 import android.content.Context
+import android.util.Log
 
 /**
  * Builds the engine that matches a [ModelSpec].
@@ -14,26 +15,47 @@ object AsrEngineFactory {
         context: Context,
         spec: ModelSpec = ModelCatalog.default,
         language: AsrLanguage = spec.defaultLanguage,
+        strongBackgroundAudio: Boolean = false,
     ): AsrEngine {
         if (!ModelManager.isInstalled(context, spec)) {
             throw AsrUnavailableException(spec.displayName + " 尚未安装。")
         }
         // Validates the language before any native work happens.
         spec.requireLanguage(language)
+        val segmenter = selectSegmenter(context, strongBackgroundAudio)
 
-        return when (spec.family) {
-            ModelFamily.PARAFORMER,
-            ModelFamily.SENSEVOICE,
-            -> SherpaAsrEngine(
-                spec = spec,
-                modelDir = ModelManager.modelDir(context, spec),
-                requestedLanguage = language,
-            )
+        return try {
+            when (spec.family) {
+                ModelFamily.PARAFORMER,
+                ModelFamily.SENSEVOICE,
+                -> SherpaAsrEngine(
+                    spec = spec,
+                    modelDir = ModelManager.modelDir(context, spec),
+                    requestedLanguage = language,
+                    segmenter = segmenter,
+                )
 
-            ModelFamily.WHISPER,
-            -> throw AsrUnavailableException(
-                spec.displayName + " 引擎尚未接入，计划在 D5 按需实现。",
-            )
+                ModelFamily.WHISPER,
+                -> throw AsrUnavailableException(
+                    spec.displayName + " 引擎尚未接入，计划在 D5 按需实现。",
+                )
+            }
+        } catch (t: Throwable) {
+            // The engine never took ownership of the segmenter.
+            segmenter.release()
+            throw t
         }
+    }
+
+    /**
+     * Strong-background mode is experimental, so a missing asset or a linker
+     * problem must degrade to the shipped energy VAD instead of failing the
+     * whole generation. The fallback is visible in logcat and in the report.
+     */
+    private fun selectSegmenter(context: Context, strong: Boolean): SpeechSegmenter {
+        if (!strong) return EnergySpeechSegmenter
+        return runCatching { SileroSpeechSegmenter(context) }
+            .onFailure { Log.w("AsrEngineFactory", "Silero VAD unavailable, using energy VAD", it) }
+            .getOrElse { EnergySpeechSegmenter }
     }
 }

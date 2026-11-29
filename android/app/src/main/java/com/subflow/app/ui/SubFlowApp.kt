@@ -30,6 +30,7 @@ import com.subflow.app.data.GenerationHub
 import com.subflow.app.data.GenerationStatus
 import com.subflow.app.data.SubtitleCue
 import com.subflow.app.data.SubtitleRepository
+import com.subflow.app.data.VadMode
 
 private enum class PickMode { PLAY, GENERATE }
 
@@ -59,6 +60,9 @@ fun SubFlowApp() {
     val recognition = remember { com.subflow.app.data.RecognitionSettings(context) }
     val translationSettings = remember { com.subflow.app.data.TranslationSettings(context) }
     var language by remember { mutableStateOf(recognition.language) }
+    var strongBackgroundAudio by remember {
+        mutableStateOf(recognition.vadMode == VadMode.STRONG_BGM)
+    }
     val translationSummary = run {
         val preset = translationSettings.preset()
         if (translationSettings.apiKey().isBlank() && preset.requiresKey) {
@@ -214,6 +218,11 @@ fun SubFlowApp() {
                 language = picked
                 recognition.language = picked
             },
+            strongBackgroundAudio = strongBackgroundAudio,
+            onStrongBackgroundChange = { enabled ->
+                strongBackgroundAudio = enabled
+                recognition.vadMode = if (enabled) VadMode.STRONG_BGM else VadMode.ENERGY
+            },
             translationSummary = translationSummary,
             pendingName = pendingCheckpoint?.videoName,
             pendingDone = pendingCheckpoint?.doneChunks ?: 0,
@@ -224,6 +233,11 @@ fun SubFlowApp() {
                 }.getOrDefault(com.subflow.app.data.AsrLanguage.AUTO)
                 recognition.language = savedLanguage
                 language = savedLanguage
+                val savedMode = runCatching {
+                    VadMode.valueOf(checkpoint.vadMode)
+                }.getOrDefault(VadMode.ENERGY)
+                recognition.vadMode = savedMode
+                strongBackgroundAudio = savedMode == VadMode.STRONG_BGM
                 val resumeUri = Uri.parse(checkpoint.uri)
                 runCatching {
                     com.subflow.app.service.GenerationService.start(
