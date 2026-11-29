@@ -40,6 +40,24 @@ class SubtitleTimingTest {
     }
 
     @Test
+    fun splitsCueAtPlayheadAndKeepsBothTexts() {
+        val original = SubtitleCue(0, 4_000, "Hello world again", "你好世界")
+        val parts = SubtitleTiming.splitAt(original, 2_000)
+        assertTrue(parts != null)
+        assertEquals(2_000L, parts!!.first.endMs)
+        assertEquals(2_000L, parts.second.startMs)
+        assertEquals("Hello world again", parts.first.text + " " + parts.second.text)
+        assertEquals("你好世界", parts.first.translation!! + parts.second.translation!!)
+    }
+
+    @Test
+    fun refusesSplitTooCloseToEdges() {
+        val original = SubtitleCue(0, 1_000, "Hello world")
+        assertNull(SubtitleTiming.splitAt(original, 100))
+        assertNull(SubtitleTiming.splitAt(original, 950))
+    }
+
+    @Test
     fun mergesTextAndTranslation() {
         val first = SubtitleCue(0, 1_000, "Hello", "你好")
         val second = SubtitleCue(1_000, 2_000, "world", "世界")

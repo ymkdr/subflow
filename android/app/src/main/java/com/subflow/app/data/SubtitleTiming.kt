@@ -46,6 +46,58 @@ object SubtitleTiming {
         return cue.copy(endMs = positionMs)
     }
 
+    /**
+     * Splits one cue at a playhead position. Text is divided near the same
+     * time proportion; Latin text prefers a nearby space, CJK uses a character
+     * boundary. Returns null when the split would create a sub-300 ms cue or
+     * text too short to divide.
+     */
+    fun splitAt(cue: SubtitleCue, atMs: Long): Pair<SubtitleCue, SubtitleCue>? {
+        if (atMs <= cue.startMs + MIN_DURATION_MS) return null
+        if (atMs >= cue.endMs - MIN_DURATION_MS) return null
+        if (cue.text.trim().length < 4) return null
+        val fraction = (atMs - cue.startMs).toDouble() / (cue.endMs - cue.startMs)
+        val source = splitText(cue.text, fraction) ?: return null
+        val existingTranslation = cue.translation
+        val translated = if (existingTranslation != null) {
+            splitText(existingTranslation, fraction) ?: return null
+        } else {
+            null
+        }
+        return cue.copy(
+            endMs = atMs,
+            text = source.first,
+            translation = translated?.first,
+        ) to cue.copy(
+            startMs = atMs,
+            text = source.second,
+            translation = translated?.second,
+        )
+    }
+
+    private fun splitText(text: String, fraction: Double): Pair<String, String>? {
+        val trimmed = text.trim()
+        if (trimmed.length < 4) return null
+        val target = (trimmed.length * fraction).toInt().coerceIn(1, trimmed.length - 1)
+        var cut = target
+        // Prefer a space for Latin text; never split inside a word if avoidable.
+        if (trimmed[target].isLetterOrDigit() && trimmed[target - 1].isLetterOrDigit()) {
+            val left = trimmed.lastIndexOf(' ', target)
+            val right = trimmed.indexOf(' ', target)
+            if (left > 0 || right > 0) {
+                cut = when {
+                    left > 0 && (right < 0 || target - left <= right - target) -> left
+                    right > 0 -> right
+                    else -> target
+                }
+            }
+        }
+        val first = trimmed.substring(0, cut).trim()
+        val second = trimmed.substring(cut).trim()
+        if (first.isEmpty() || second.isEmpty()) return null
+        return first to second
+    }
+
     /** Joins the selected cue with the next one; used after an over-split cue. */
     fun mergeWithNext(cue: SubtitleCue, next: SubtitleCue): SubtitleCue = cue.copy(
         endMs = maxOf(cue.endMs, next.endMs),
