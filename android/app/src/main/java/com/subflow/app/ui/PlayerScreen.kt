@@ -62,6 +62,7 @@ import com.subflow.app.data.PlayerPreferences
 import com.subflow.app.data.SubtitleCue
 import com.subflow.app.data.SubtitleDisplayMode
 import com.subflow.app.data.SubtitleEditStore
+import com.subflow.app.data.SubtitleProjectStore
 import com.subflow.app.data.SubtitleParser
 import com.subflow.app.data.SubtitlePosition
 import com.subflow.app.data.SrtWriter
@@ -89,13 +90,25 @@ fun PlayerScreen(
     var style by remember { mutableStateOf(preferences.load()) }
     // Keyed by the video: without the key a second video kept the previous
     // subtitles because Compose reused the remembered state.
+    val savedProject = remember(videoUri) {
+        SubtitleProjectStore.load(context, videoUri.toString())
+    }
     var editBase by remember(videoUri) { mutableStateOf(initialCues) }
     var cues by remember(videoUri) {
         mutableStateOf(
-            SubtitleEditStore.editedFor(videoUri.toString(), initialCues) ?: initialCues,
+            SubtitleEditStore.editedFor(videoUri.toString(), initialCues)
+                ?: initialCues.ifEmpty { savedProject?.cues.orEmpty() },
         )
     }
-    var subtitleName by remember(videoUri) { mutableStateOf(initialSubtitleName) }
+    var subtitleName by remember(videoUri) {
+        mutableStateOf(initialSubtitleName.ifBlank { savedProject?.name.orEmpty() })
+    }
+    // Also persists automatic generation and every edit; small JSON, no DB.
+    LaunchedEffect(videoUri, cues) {
+        if (cues.isNotEmpty()) {
+            SubtitleProjectStore.save(context, videoUri.toString(), videoName, cues)
+        }
+    }
     var positionMs by remember { mutableLongStateOf(0L) }
     var showSettings by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
