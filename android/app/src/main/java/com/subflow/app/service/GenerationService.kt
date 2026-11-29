@@ -39,6 +39,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -145,9 +147,12 @@ class GenerationService : Service() {
                         target.outputStream().use { output -> input.copyTo(output) }
                     } ?: error("无法读取音频文件")
                 } else {
-                    AudioExtractor.extract(applicationContext, uri, target) { p ->
-                        publish("提取音轨…", 0.05f + p * 0.2f)
-                    }
+                    val serviceContext = currentCoroutineContext()
+                    AudioExtractor.extract(
+                        applicationContext, uri, target,
+                        onProgress = { p -> publish("提取音轨…", 0.05f + p * 0.2f) },
+                        shouldStop = { !serviceContext.isActive },
+                    )
                 }
             }
             Log.i(TAG, "stage=audio ms=" + (System.currentTimeMillis() - audioStarted) +
