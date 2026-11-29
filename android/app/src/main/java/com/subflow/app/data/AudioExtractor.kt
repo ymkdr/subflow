@@ -9,6 +9,7 @@ import android.net.Uri
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CancellationException
 
 object AudioExtractor {
 
@@ -19,16 +20,23 @@ object AudioExtractor {
 
     private const val TARGET_RATE = 16_000
 
+    /** 30 s without a decoded buffer means the platform decoder stalled. */
+    private const val STALL_TIMEOUT_MS = 30_000L
+
     fun extract(
         context: Context,
         uri: Uri,
         output: File,
         onProgress: (Float) -> Unit = {},
+        /** Lets the service stop a blocking decoder when the job is cancelled. */
+        shouldStop: () -> Boolean = { false },
     ): Result {
         output.parentFile?.mkdirs()
         if (output.exists()) output.delete()
 
         val extractor = MediaExtractor()
+        var decoder: MediaCodec? = null
+        var writer: WavWriter? = null
         try {
             val afd = context.contentResolver.openAssetFileDescriptor(uri, "r")
             if (afd != null) {
@@ -69,17 +77,27 @@ object AudioExtractor {
             }
 
             val codec = MediaCodec.createDecoderByType(mime)
+            decoder = codec
             codec.configure(format, null, null, 0)
             codec.start()
 
-            val writer = WavWriter(output, TARGET_RATE)
+            val wavWriter = WavWriter(output, TARGET_RATE)
+            writer = wavWriter
             var resampler = if (sampleRate == TARGET_RATE) null else LinearResampler(sampleRate, TARGET_RATE)
             val info = MediaCodec.BufferInfo()
             var inputDone = false
             var outputDone = false
             var lastProgress = -1
+            var lastActivity = System.currentTimeMillis()
 
             while (!outputDone) {
+                if (shouldStop()) throw CancellationException("已取消")
+                if (System.currentTimeMillis() - lastActivity > STALL_TIMEOUT_MS) {
+                    throw IllegalStateException(
+                        "音轨解码卡住：" + (STALL_TIMEOUT_MS / 1000) +
+                            " 秒没有输出。这个视频的音频编码可能不受支持。",
+                    )
+                }
                 if (!inputDone) {
                     val inIndex = codec.dequeueInputBuffer(10_000)
                     if (inIndex >= 0) {
@@ -97,6 +115,7 @@ object AudioExtractor {
                             } else {
                                 codec.queueInputBuffer(inIndex, 0, size, extractor.sampleTime, 0)
                                 extractor.advance()
+                                lastActivity = System.currentTimeMillis()
                                 if (durationUs > 0) {
                                     val progress = (extractor.sampleTime * 100 / durationUs).toInt()
                                     if (progress != lastProgress) {
@@ -112,6 +131,7 @@ object AudioExtractor {
                 val outIndex = codec.dequeueOutputBuffer(info, 10_000)
                 when {
                     outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        lastActivity = System.currentTimeMillis()
                         val outFormat = codec.outputFormat
                         sampleRate = outFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                         channelCount = outFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
@@ -123,13 +143,14 @@ object AudioExtractor {
                         resampler = if (sampleRate == TARGET_RATE) null else LinearResampler(sampleRate, TARGET_RATE)
                     }
                     outIndex >= 0 -> {
+                        lastActivity = System.currentTimeMillis()
                         val buffer = codec.getOutputBuffer(outIndex)
                         if (buffer != null && info.size > 0) {
                             buffer.position(info.offset)
                             buffer.limit(info.offset + info.size)
                             val mono = decodeToMono(buffer, channelCount, pcmEncoding)
                             val resampled = resampler?.process(mono) ?: mono
-                            if (resampled.isNotEmpty()) writer.write(resampled)
+                            if (resampled.isNotEmpty()) wavWriter.write(resampled)
                         }
                         codec.releaseOutputBuffer(outIndex, false)
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
@@ -141,12 +162,21 @@ object AudioExtractor {
 
             codec.stop()
             codec.release()
-            writer.close()
+            decoder = null
+            wavWriter.close()
+            writer = null
             onProgress(1f)
 
             val actualDuration = if (durationUs > 0) durationUs / 1000 else 0L
             return Result(output, actualDuration)
+        } catch (t: Throwable) {
+            // A half-written WAV must not be treated as a resumable extraction.
+            runCatching { output.delete() }
+            throw t
         } finally {
+            runCatching { writer?.close() }
+            runCatching { decoder?.stop() }
+            runCatching { decoder?.release() }
             extractor.release()
         }
     }
