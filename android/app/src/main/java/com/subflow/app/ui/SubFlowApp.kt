@@ -133,7 +133,13 @@ fun SubFlowApp() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    var pendingCheckpoint by remember { mutableStateOf<com.subflow.app.data.GenerationCheckpoint?>(null) }
     val generationStatus by GenerationHub.status.collectAsState()
+    LaunchedEffect(resumed, generationStatus) {
+        if (resumed) {
+            pendingCheckpoint = com.subflow.app.data.GenerationStore.list(context).firstOrNull()
+        }
+    }
     LaunchedEffect(generationStatus, resumed) {
         if (!resumed) return@LaunchedEffect
         if (screen !is AppScreen.Home) return@LaunchedEffect
@@ -209,6 +215,36 @@ fun SubFlowApp() {
                 recognition.language = picked
             },
             translationSummary = translationSummary,
+            pendingName = pendingCheckpoint?.videoName,
+            pendingDone = pendingCheckpoint?.doneChunks ?: 0,
+            onResumePending = {
+                val checkpoint = pendingCheckpoint ?: return@HomeScreen
+                val savedLanguage = runCatching {
+                    com.subflow.app.data.AsrLanguage.valueOf(checkpoint.language)
+                }.getOrDefault(com.subflow.app.data.AsrLanguage.AUTO)
+                recognition.language = savedLanguage
+                language = savedLanguage
+                val resumeUri = Uri.parse(checkpoint.uri)
+                runCatching {
+                    com.subflow.app.service.GenerationService.start(
+                        context, resumeUri, checkpoint.videoName, checkpoint.audioOnly,
+                    )
+                }
+                pendingCheckpoint = null
+                screen = AppScreen.Generate(resumeUri, checkpoint.videoName, checkpoint.audioOnly)
+            },
+            onDiscardPending = {
+                pendingCheckpoint?.let { checkpoint ->
+                    runCatching {
+                        com.subflow.app.data.GenerationStore.clear(
+                            context,
+                            checkpoint.uri,
+                            com.subflow.app.data.AsrLanguage.valueOf(checkpoint.language),
+                        )
+                    }
+                }
+                pendingCheckpoint = null
+            },
         )
         AppScreen.Settings -> SettingsScreen(onBack = { screen = AppScreen.Home })
         is AppScreen.Picker -> MediaPickerScreen(

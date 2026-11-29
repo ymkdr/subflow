@@ -52,13 +52,17 @@ class AsrSmokeTest {
             val started = System.currentTimeMillis()
             var lastPct = -1
             val result = engine.transcribe(
-                AsrRequest(wav, AsrLanguage.ZH) { p ->
-                    val pct = (p * 100).toInt()
-                    if (pct / 10 != lastPct / 10) {
-                        lastPct = pct
-                        Log.i(TAG, "CLIP progress=" + pct)
-                    }
-                },
+                AsrRequest(
+                    wavFile = wav,
+                    language = AsrLanguage.ZH,
+                    onProgress = { p ->
+                        val pct = (p * 100).toInt()
+                        if (pct / 10 != lastPct / 10) {
+                            lastPct = pct
+                            Log.i(TAG, "CLIP progress=" + pct)
+                        }
+                    },
+                ),
             )
             val elapsed = System.currentTimeMillis() - started
             Log.i(TAG, "CLIP segments=" + result.segments.size + " ms=" + elapsed)
