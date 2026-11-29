@@ -224,6 +224,7 @@ class GenerationService : Service() {
                         model = translation.effectiveModel(),
                         apiKey = translation.apiKey(),
                         glossary = GlossaryStore(applicationContext).terms(),
+                        autoGlossary = translation.autoGlossary,
                     ),
                 ) { done, total ->
                     publish("翻译为中文…", 0.85f + 0.15f * done / total.coerceAtLeast(1))

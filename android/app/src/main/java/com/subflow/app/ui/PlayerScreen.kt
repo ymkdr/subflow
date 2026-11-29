@@ -217,6 +217,10 @@ fun PlayerScreen(
                 PlayerView(ctx).apply {
                     player = exoPlayer
                     useController = true
+                    // A single-item playlist makes Media3's prev/next look like
+                    // episode buttons; hide them instead of misleading the user.
+                    setShowPreviousButton(false)
+                    setShowNextButton(false)
                     controllerShowTimeoutMs = 3_500
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                     setShutterBackgroundColor(android.graphics.Color.BLACK)

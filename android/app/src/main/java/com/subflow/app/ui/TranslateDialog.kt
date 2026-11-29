@@ -110,6 +110,7 @@ fun TranslateDialog(
                                     model = model,
                                     apiKey = settings.apiKey(),
                                     glossary = glossary,
+                                    autoGlossary = settings.autoGlossary,
                                 ),
                             ) { done, total -> progress = done to total }
                         }.onSuccess { result ->
