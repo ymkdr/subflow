@@ -196,7 +196,7 @@ fun GenerateScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 val resumable = remember(videoUri) {
-                    GenerationStore.load(context)?.uri == videoUri.toString()
+                    GenerationStore.load(context, videoUri.toString(), language) != null
                 }
                 if (resumable) {
                     TextButton(onClick = {

@@ -48,6 +48,10 @@ fun HomeScreen(
     language: AsrLanguage = AsrLanguage.AUTO,
     onLanguageChange: (AsrLanguage) -> Unit = {},
     translationSummary: String = "",
+    pendingName: String? = null,
+    pendingDone: Int = 0,
+    onResumePending: () -> Unit = {},
+    onDiscardPending: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -107,6 +111,38 @@ fun HomeScreen(
             style = MaterialTheme.typography.bodySmall,
             color = Color(0xFF9AA1AE),
         )
+
+        val pending = pendingName
+        if (pending != null) {
+            Spacer(Modifier.height(12.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF17181C), RoundedCornerShape(14.dp))
+                    .padding(16.dp),
+            ) {
+                Text(
+                    "上次生成未完成",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    pending + " · 已识别 " + pendingDone + " 段",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFBFC4CF),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onResumePending, shape = RoundedCornerShape(10.dp)) {
+                        Text("继续")
+                    }
+                    OutlinedButton(onClick = onDiscardPending, shape = RoundedCornerShape(10.dp)) {
+                        Text("放弃")
+                    }
+                }
+            }
+        }
 
         Spacer(Modifier.height(12.dp))
         Text(

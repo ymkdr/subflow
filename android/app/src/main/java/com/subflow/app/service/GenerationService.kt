@@ -23,6 +23,8 @@ import com.subflow.app.data.AsrResume
 import com.subflow.app.data.GenerationCheckpoint
 import com.subflow.app.data.GenerationHub
 import com.subflow.app.data.GenerationStore
+import com.subflow.app.data.MediaIdentity
+import com.subflow.app.data.MediaIdentityReader
 import com.subflow.app.data.GenerationStatus
 import com.subflow.app.data.ModelManager
 import com.subflow.app.data.ModelSelection
@@ -104,16 +106,19 @@ class GenerationService : Service() {
             // extracted audio still on disk.
             val key = uri.toString()
             val target = GenerationStore.wavFile(applicationContext, key)
-            val existing = if (restart) null else GenerationStore.load(applicationContext)
+            val identity = MediaIdentityReader.of(applicationContext, uri)
+            val existing = if (restart) null else GenerationStore.load(applicationContext, key, language)
             val resumable = existing != null &&
-                existing.uri == key &&
-                existing.language == language.name &&
                 File(existing.wavPath).isFile &&
-                existing.doneChunks > 0
+                existing.doneChunks > 0 &&
+                MediaIdentityReader.matches(
+                    MediaIdentity(existing.sizeBytes, existing.lastModified),
+                    identity,
+                )
             val resume = if (resumable) {
                 AsrResume(existing!!.doneChunks, existing.segments)
             } else {
-                GenerationStore.clear(applicationContext)
+                GenerationStore.clear(applicationContext, key, language)
                 null
             }
 
@@ -156,6 +161,8 @@ class GenerationService : Service() {
                                 totalChunks = 0,
                                 segments = segments,
                                 updatedAt = System.currentTimeMillis(),
+                                sizeBytes = identity.sizeBytes,
+                                lastModified = identity.lastModified,
                             ),
                         )
                     },
@@ -194,7 +201,7 @@ class GenerationService : Service() {
                 cues = TranslationMerger.merge(cues, translated)
             }
 
-            GenerationStore.clear(applicationContext)
+            GenerationStore.clear(applicationContext, key, language)
             runCatching { target.delete() }
             GenerationHub.publish(GenerationStatus.Done(cues, note))
             notify("完成", "共 " + cues.size + " 条字幕", 100)

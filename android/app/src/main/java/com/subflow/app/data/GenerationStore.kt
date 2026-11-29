@@ -6,10 +6,10 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Checkpoint of one generation run, so a killed process can continue instead
- * of starting over.
+ * One resumable generation. Up to [GenerationStore.MAX_CHECKPOINTS] are kept.
  *
- * Only one run is tracked at a time: the app generates one video per screen.
+ * [sizeBytes]/[lastModified] identify the file, not just its URI: a replaced
+ * file at the same path must not be resumed as if nothing changed.
  */
 data class GenerationCheckpoint(
     val uri: String,
@@ -21,16 +21,85 @@ data class GenerationCheckpoint(
     val totalChunks: Int,
     val segments: List<AsrSegment>,
     val updatedAt: Long,
+    val sizeBytes: Long = 0L,
+    val lastModified: Long = 0L,
 )
 
 object GenerationStore {
 
-    private const val FILE_NAME = "generation_state.json"
+    const val MAX_CHECKPOINTS = 3
 
-    fun load(context: Context): GenerationCheckpoint? {
-        val file = File(context.filesDir, FILE_NAME)
+    private const val DIR = "checkpoints"
+
+    private fun dir(context: Context): File = File(context.filesDir, DIR).apply { mkdirs() }
+
+    private fun key(uri: String, language: String): String {
+        val digest = java.security.MessageDigest.getInstance("MD5")
+            .digest((uri + "|" + language).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return digest
+    }
+
+    private fun fileFor(context: Context, uri: String, language: String): File =
+        File(dir(context), key(uri, language) + ".json")
+
+    fun load(context: Context, uri: String, language: AsrLanguage): GenerationCheckpoint? {
+        val file = fileFor(context, uri, language.name)
         if (!file.isFile) return null
         return decode(runCatching { file.readText() }.getOrNull())
+    }
+
+    fun list(context: Context): List<GenerationCheckpoint> {
+        val files = dir(context).listFiles { f -> f.isFile && f.name.endsWith(".json") }.orEmpty()
+        return files.mapNotNull { file -> decode(runCatching { file.readText() }.getOrNull()) }
+            .sortedByDescending { it.updatedAt }
+    }
+
+    fun save(context: Context, checkpoint: GenerationCheckpoint) {
+        runCatching {
+            val target = fileFor(context, checkpoint.uri, checkpoint.language)
+            val temp = File(target.parentFile, target.name + ".tmp")
+            temp.writeText(encode(checkpoint))
+            if (!temp.renameTo(target)) {
+                temp.copyTo(target, overwrite = true)
+                temp.delete()
+            }
+            prune(context)
+        }
+    }
+
+    fun clear(context: Context, uri: String, language: AsrLanguage) {
+        val file = fileFor(context, uri, language.name)
+        val checkpoint = decode(runCatching { file.readText() }.getOrNull())
+        runCatching { file.delete() }
+        checkpoint?.let { runCatching { File(it.wavPath).delete() } }
+    }
+
+    /** Drops the oldest checkpoints beyond [MAX_CHECKPOINTS] and their WAVs. */
+    fun prune(context: Context, keep: Int = MAX_CHECKPOINTS) {
+        val all = list(context)
+        all.drop(keep).forEach { stale ->
+            runCatching { fileFor(context, stale.uri, stale.language).delete() }
+            runCatching { File(stale.wavPath).delete() }
+        }
+        cleanupOrphans(context)
+    }
+
+    /** Deletes cached WAVs that no checkpoint references any more. */
+    fun cleanupOrphans(context: Context) {
+        val referenced = list(context).map { File(it.wavPath).name }.toSet()
+        context.cacheDir.listFiles { f -> f.name.startsWith("asr_") && f.name.endsWith(".wav") }
+            .orEmpty()
+            .filterNot { it.name in referenced }
+            .forEach { runCatching { it.delete() } }
+    }
+
+    /** Stable cache name per video, so two videos never share a WAV. */
+    fun wavFile(context: Context, uri: String): File {
+        val digest = java.security.MessageDigest.getInstance("MD5")
+            .digest(uri.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return File(context.cacheDir, "asr_$digest.wav")
     }
 
     /** Pure decode, so the format can be unit-tested without Android. */
@@ -61,14 +130,10 @@ object GenerationStore {
                 totalChunks = root.optInt("totalChunks", 0),
                 segments = segments,
                 updatedAt = root.optLong("updatedAt"),
+                sizeBytes = root.optLong("sizeBytes", 0L),
+                lastModified = root.optLong("lastModified", 0L),
             )
         }.getOrNull()
-    }
-
-    fun save(context: Context, checkpoint: GenerationCheckpoint) {
-        runCatching {
-            File(context.filesDir, FILE_NAME).writeText(encode(checkpoint))
-        }
     }
 
     /** Pure encode, so the format can be unit-tested without Android. */
@@ -83,7 +148,7 @@ object GenerationStore {
                     .put("lang", segment.lang?.name.orEmpty()),
             )
         }
-        val root = JSONObject()
+        return JSONObject()
             .put("uri", checkpoint.uri)
             .put("name", checkpoint.videoName)
             .put("audioOnly", checkpoint.audioOnly)
@@ -93,18 +158,8 @@ object GenerationStore {
             .put("totalChunks", checkpoint.totalChunks)
             .put("segments", array)
             .put("updatedAt", checkpoint.updatedAt)
-        return root.toString()
-    }
-
-    fun clear(context: Context) {
-        runCatching { File(context.filesDir, FILE_NAME).delete() }
-    }
-
-    /** Stable cache name per video, so two videos never share a WAV. */
-    fun wavFile(context: Context, uri: String): File {
-        val digest = java.security.MessageDigest.getInstance("MD5")
-            .digest(uri.toByteArray())
-            .joinToString("") { "%02x".format(it) }
-        return File(context.cacheDir, "asr_$digest.wav")
+            .put("sizeBytes", checkpoint.sizeBytes)
+            .put("lastModified", checkpoint.lastModified)
+            .toString()
     }
 }

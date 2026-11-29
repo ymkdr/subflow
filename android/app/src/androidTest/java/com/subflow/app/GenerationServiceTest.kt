@@ -23,6 +23,48 @@ class GenerationServiceTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
+    /** Starts the job and returns immediately, so the process can be killed. */
+    @Test
+    fun startLongJobOnly() {
+        val wav = File(context.getExternalFilesDir(null), "clip1.wav")
+        assumeTrue("clip1.wav not pushed", wav.isFile)
+        assumeTrue(
+            "multilingual model not installed",
+            ModelManager.isInstalled(context, ModelCatalog.SENSEVOICE_SMALL),
+        )
+        GenerationHub.reset()
+        GenerationService.start(
+            context, Uri.fromFile(wav), "clip1.wav", audioOnly = true, skipTranslation = true,
+        )
+        Thread.sleep(3_000)
+    }
+
+    /** Runs after a force-stop; must finish from the checkpoint. */
+    @Test
+    fun resumeLongJobAndFinish() {
+        val wav = File(context.getExternalFilesDir(null), "clip1.wav")
+        assumeTrue("clip1.wav not pushed", wav.isFile)
+        assumeTrue(
+            "multilingual model not installed",
+            ModelManager.isInstalled(context, ModelCatalog.SENSEVOICE_SMALL),
+        )
+        GenerationHub.reset()
+        GenerationService.start(
+            context, Uri.fromFile(wav), "clip1.wav", audioOnly = true, skipTranslation = true,
+        )
+
+        val deadline = System.currentTimeMillis() + 240_000
+        var done: GenerationStatus.Done? = null
+        while (System.currentTimeMillis() < deadline) {
+            val status = GenerationHub.status.value
+            if (status is GenerationStatus.Done) { done = status; break }
+            if (status is GenerationStatus.Failed) error("failed: " + status.message)
+            Thread.sleep(500)
+        }
+        assertTrue("did not finish", done != null)
+        assertTrue("no cues", done!!.cues.isNotEmpty())
+    }
+
     @Test
     fun servicePublishesDoneForAWavFile() {
         val wav = File(context.getExternalFilesDir(null), "anime.wav")

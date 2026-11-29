@@ -1,7 +1,9 @@
 package com.subflow.app.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GenerationStoreTest {
@@ -32,6 +34,32 @@ class GenerationStoreTest {
         assertNull(GenerationStore.decode(null))
         assertNull(GenerationStore.decode(""))
         assertNull(GenerationStore.decode("not json"))
+    }
+
+    @Test
+    fun keepsIdentityFields() {
+        val withIdentity = checkpoint().copy(sizeBytes = 11_152_112, lastModified = 1_700_000_123)
+        val restored = GenerationStore.decode(GenerationStore.encode(withIdentity))
+        assertEquals(11_152_112L, restored!!.sizeBytes)
+        assertEquals(1_700_000_123L, restored.lastModified)
+    }
+
+    @Test
+    fun readsOldJsonWithoutIdentity() {
+        val raw = GenerationStore.encode(checkpoint()).replace(",\"sizeBytes\":0", "").replace(",\"lastModified\":0", "")
+        val restored = GenerationStore.decode(raw)
+        assertEquals(0L, restored!!.sizeBytes)
+        assertEquals(0L, restored.lastModified)
+    }
+
+    @Test
+    fun unknownIdentityDoesNotBlockMatch() {
+        val unknown = MediaIdentity(0L, 0L)
+        val known = MediaIdentity(100L, 200L)
+        assertTrue(MediaIdentityReader.matches(unknown, known))
+        assertTrue(MediaIdentityReader.matches(known, unknown))
+        assertFalse(MediaIdentityReader.matches(known, MediaIdentity(101L, 200L)))
+        assertFalse(MediaIdentityReader.matches(known, MediaIdentity(100L, 201L)))
     }
 
     @Test
