@@ -103,7 +103,10 @@ fun GenerateScreen(
         // A finished result belongs to its own video. For a different video we
         // must start fresh; otherwise the old cues are shown immediately and
         // the new video is never recognized.
-        if (status is GenerationStatus.Done && GenerationHub.lastVideoUri == videoUri) {
+        val currentResult = status
+        if (currentResult is GenerationStatus.Done &&
+            currentResult.videoUri == videoUri.toString()
+        ) {
             return@LaunchedEffect
         }
         error = null
@@ -123,7 +126,7 @@ fun GenerateScreen(
 
     LaunchedEffect(status) {
         val current = status
-        if (current is GenerationStatus.Done && GenerationHub.lastVideoUri == videoUri) {
+        if (current is GenerationStatus.Done && current.videoUri == videoUri.toString()) {
             // Consume here too: otherwise the app-level resume logic reopens
             // the player every time the user goes back to the home screen.
             GenerationHub.resultConsumed = true

@@ -13,7 +13,16 @@ import kotlinx.coroutines.flow.asStateFlow
 sealed interface GenerationStatus {
     data object Idle : GenerationStatus
     data class Running(val stage: String, val progress: Float) : GenerationStatus
-    data class Done(val cues: List<SubtitleCue>, val note: String? = null) : GenerationStatus
+    /**
+     * [videoUri] identifies which video produced these cues. Comparing it with
+     * "the video the user just picked" is not enough: the service sets
+     * lastVideoUri as soon as a new job starts, so a stale Done would look new.
+     */
+    data class Done(
+        val cues: List<SubtitleCue>,
+        val note: String? = null,
+        val videoUri: String? = null,
+    ) : GenerationStatus
     data class Failed(val message: String) : GenerationStatus
 }
 

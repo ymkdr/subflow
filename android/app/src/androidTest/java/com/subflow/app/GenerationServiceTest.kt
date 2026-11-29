@@ -161,5 +161,46 @@ class GenerationServiceTest {
 
         assertTrue("generation did not finish in time", done != null)
         assertTrue("no cues produced", done!!.cues.isNotEmpty())
+        org.junit.Assert.assertEquals(
+            "Done must carry the video that produced it",
+            Uri.fromFile(wav).toString(),
+            done!!.videoUri,
+        )
+    }
+
+    @Test
+    fun startingNewJobClearsStaleDoneFromPreviousVideo() {
+        // Regression: after generating A, selecting B used to let B's progress
+        // screen consume A's Done (lastVideoUri had already become B) and open
+        // the player for B with A's subtitles.
+        val staleUri = "content://stale/video-a"
+        GenerationHub.publish(
+            GenerationStatus.Done(emptyList(), note = null, videoUri = staleUri),
+        )
+        GenerationHub.lastVideoUri = Uri.parse(staleUri)
+
+        val wav = File(context.cacheDir, "en_smoke.wav")
+        if (!wav.isFile) {
+            InstrumentationRegistry.getInstrumentation().context.assets.open("en_smoke.wav").use { input ->
+                wav.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        assumeTrue(
+            "SenseVoice model not installed",
+            ModelManager.isInstalled(context, ModelCatalog.SENSEVOICE_SMALL),
+        )
+        GenerationService.start(
+            context,
+            Uri.fromFile(wav),
+            "en_smoke.wav",
+            audioOnly = true,
+            skipTranslation = true,
+            restart = true,
+        )
+        Thread.sleep(300)
+        val current = GenerationHub.status.value
+        assertTrue("stale Done survived a new job: " + current, current !is GenerationStatus.Done)
+        GenerationService.cancel(context)
+        wav.delete()
     }
 }

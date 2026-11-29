@@ -158,12 +158,15 @@ fun SubFlowApp() {
                 screen = AppScreen.Generate(uri, GenerationHub.lastVideoName, GenerationHub.lastAudioOnly)
             }
             is GenerationStatus.Done -> {
+                // The Done may be from video A while B is already starting;
+                // use the URI carried by the result, not lastVideoUri.
+                val doneUri = current.videoUri?.let(Uri::parse) ?: uri
                 GenerationHub.resultConsumed = true
                 screen = if (GenerationHub.lastAudioOnly) {
                     AppScreen.Result(GenerationHub.lastVideoName, current.cues)
                 } else {
                     AppScreen.Player(
-                        uri = uri,
+                        uri = doneUri,
                         name = GenerationHub.lastVideoName,
                         cues = current.cues,
                         subtitleName = "AI 字幕",
