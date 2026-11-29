@@ -15,6 +15,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -33,6 +34,7 @@ import kotlin.math.roundToLong
 fun SettingsSheet(
     style: SubtitleStyle,
     onStyleChange: (SubtitleStyle) -> Unit,
+    onEdit: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -120,6 +122,13 @@ fun SettingsSheet(
             }
 
             Spacer(Modifier.height(18.dp))
+            OutlinedButton(
+                onClick = onEdit,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("编辑字幕时间 / 文字")
+            }
+            Spacer(Modifier.height(8.dp))
             Button(
                 onClick = { onStyleChange(SubtitleStyle()) },
                 modifier = Modifier.fillMaxWidth(),

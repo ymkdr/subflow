@@ -61,6 +61,7 @@ import com.subflow.app.data.LoadedSubtitle
 import com.subflow.app.data.PlayerPreferences
 import com.subflow.app.data.SubtitleCue
 import com.subflow.app.data.SubtitleDisplayMode
+import com.subflow.app.data.SubtitleEditStore
 import com.subflow.app.data.SubtitleParser
 import com.subflow.app.data.SubtitlePosition
 import com.subflow.app.data.SrtWriter
@@ -88,10 +89,16 @@ fun PlayerScreen(
     var style by remember { mutableStateOf(preferences.load()) }
     // Keyed by the video: without the key a second video kept the previous
     // subtitles because Compose reused the remembered state.
-    var cues by remember(videoUri) { mutableStateOf(initialCues) }
+    var editBase by remember(videoUri) { mutableStateOf(initialCues) }
+    var cues by remember(videoUri) {
+        mutableStateOf(
+            SubtitleEditStore.editedFor(videoUri.toString(), initialCues) ?: initialCues,
+        )
+    }
     var subtitleName by remember(videoUri) { mutableStateOf(initialSubtitleName) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var showSettings by remember { mutableStateOf(false) }
+    var showEditor by remember { mutableStateOf(false) }
     var showTranslate by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
 
@@ -163,6 +170,8 @@ fun PlayerScreen(
                 SubtitleRepository.load(context, uri)
                     .onSuccess { loaded: LoadedSubtitle ->
                         cues = loaded.cues
+                        editBase = loaded.cues
+                        SubtitleEditStore.clear(videoUri.toString())
                         subtitleName = loaded.name
                         snackbar.showSnackbar("已加载 " + loaded.cues.size + " 条字幕")
                     }
@@ -339,7 +348,25 @@ fun PlayerScreen(
         SettingsSheet(
             style = style,
             onStyleChange = { style = it },
+            onEdit = {
+                showSettings = false
+                exoPlayer.pause()
+                positionMs = exoPlayer.currentPosition
+                showEditor = true
+            },
             onDismiss = { showSettings = false },
+        )
+    }
+
+    if (showEditor) {
+        SubtitleEditorSheet(
+            cues = cues,
+            positionMs = positionMs,
+            onCuesChange = { edited ->
+                cues = edited
+                SubtitleEditStore.save(videoUri.toString(), editBase, edited)
+            },
+            onDismiss = { showEditor = false },
         )
     }
 
@@ -349,6 +376,8 @@ fun PlayerScreen(
             onDismiss = { showTranslate = false },
             onTranslated = { translated ->
                 cues = translated
+                editBase = translated
+                SubtitleEditStore.clear(videoUri.toString())
                 style = style.copy(displayMode = SubtitleDisplayMode.TRANSLATION)
                 showTranslate = false
                 scope.launch { snackbar.showSnackbar("翻译完成，已保留原时间轴") }
