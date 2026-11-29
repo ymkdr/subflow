@@ -252,6 +252,9 @@ fun SubFlowApp() {
                     )
                 }
             },
+            onCancelRunning = {
+                com.subflow.app.service.GenerationService.cancel(context)
+            },
             onResumePending = {
                 val checkpoint = pendingCheckpoint ?: return@HomeScreen
                 val savedLanguage = runCatching {
