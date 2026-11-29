@@ -59,6 +59,10 @@ class GenerationService : Service() {
     private var currentUri: String? = null
     private var lastProgress = -1
 
+    // Held so cancel/destroy can free native resources even if the coroutine is
+    // blocked inside a native decode and cannot reach its finally block yet.
+    private var engineRef: AsrEngine? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -140,6 +144,7 @@ class GenerationService : Service() {
 
             publish("加载本地语音模型…", 0.28f)
             engine = AsrEngineFactory.create(applicationContext, spec, language)
+            engineRef = engine
 
             publish("识别语音（本地）…", 0.3f)
             val result = engine.transcribe(
@@ -209,8 +214,9 @@ class GenerationService : Service() {
             fail(t.message ?: "生成失败")
         } finally {
             currentUri = null
-            runCatching { engine?.release() }
-            runCatching { wav?.delete() }
+            releaseEngine()
+            // Keep the extracted WAV on failure/cancel: the checkpoint points at
+            // it and resuming would otherwise have to decode the video again.
             releaseWakeLock()
             stopForegroundCompat()
             stopSelf()
@@ -236,9 +242,18 @@ class GenerationService : Service() {
 
     private fun cancelWork(note: String) {
         job?.cancel()
+        // Native decode may still be running; release as soon as it returns and
+        // also here, so an interrupted job does not keep the model in memory.
+        releaseEngine()
+        releaseWakeLock()
         GenerationHub.publish(GenerationStatus.Failed(note))
         stopForegroundCompat()
         stopSelf()
+    }
+
+    private fun releaseEngine() {
+        runCatching { engineRef?.release() }
+        engineRef = null
     }
 
     private fun notify(title: String, text: String, progress: Int) {
@@ -314,6 +329,9 @@ class GenerationService : Service() {
     }
 
     override fun onDestroy() {
+        job?.cancel()
+        releaseEngine()
+        releaseWakeLock()
         scope.cancel()
         super.onDestroy()
     }
