@@ -40,7 +40,16 @@ object ModelSelection {
         if (language == AsrLanguage.ZH) "中文模型 · 约 78 MB" else "多语言模型 · 约 228 MB"
 }
 
-/** Remember which language the user picked for the next generation. */
+/** How the audio is cut into recognition windows. */
+enum class VadMode(val label: String) {
+    /** Shipped default: adaptive energy VAD. */
+    ENERGY("标准"),
+
+    /** Experimental Silero VAD for game recordings and strong music beds. */
+    STRONG_BGM("强背景音"),
+}
+
+/** Remember which language and VAD mode the user picked. */
 class RecognitionSettings(context: Context) {
     private val prefs = context.getSharedPreferences("subflow_recognition", Context.MODE_PRIVATE)
 
@@ -50,7 +59,14 @@ class RecognitionSettings(context: Context) {
         }.getOrDefault(AsrLanguage.AUTO)
         set(value) = prefs.edit().putString(KEY_LANGUAGE, value.name).apply()
 
+    var vadMode: VadMode
+        get() = runCatching {
+            VadMode.valueOf(prefs.getString(KEY_VAD_MODE, VadMode.ENERGY.name)!!)
+        }.getOrDefault(VadMode.ENERGY)
+        set(value) = prefs.edit().putString(KEY_VAD_MODE, value.name).apply()
+
     private companion object {
         const val KEY_LANGUAGE = "language"
+        const val KEY_VAD_MODE = "vad_mode"
     }
 }

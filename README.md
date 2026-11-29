@@ -229,7 +229,7 @@ PipelineRun(id, projectId, stage, progress, error, updatedAt)
 | 稀有格式兜底 | **ffmpeg-kit-maintained**（LGPL 构建） | LGPL-3.0 | 原 ffmpeg-kit 2025-04 归档；社区 fork 继续维护，支持 16 KB page |
 | 端侧 ASR（当前） | **sherpa-onnx + Paraformer 中文 int8** | Apache-2.0 | 已接入；78 MB，速度快，中文效果好 |
 | 端侧 ASR（多语/高精度） | **whisper.cpp** / SenseVoice | MIT / Apache-2.0 | 词级时间戳/多语言；下一步做模型切换 |
-| VAD | **Silero VAD** | MIT | 轻量、抗噪，适合长视频切段 |
+| VAD | **能量 VAD（默认）+ Silero VAD（强背景音模式）** | MIT | 默认保持对话素材行为；Silero 抗 BGM，见 docs/25-VAD选型spike.md |
 | 翻译（云） | **DeepSeek deepseek-flash** | 商业 API 条款 | 便宜、JSON 输出、中文好；按量付费 |
 | 翻译（本地） | **Qwen3-0.6B/1.7B GGUF** + llama.cpp | Apache-2.0 / MIT | 可完全离线；质量与速度取平衡 |
 | 翻译（应急） | ML Kit 端侧翻译 | 闭源免费 | 语言包小、离线快；质量一般，作为 fallback |

@@ -23,6 +23,8 @@ data class GenerationCheckpoint(
     val updatedAt: Long,
     val sizeBytes: Long = 0L,
     val lastModified: Long = 0L,
+    /** VAD mode used for this run; a checkpoint from another mode must not resume. */
+    val vadMode: String = VadMode.ENERGY.name,
 )
 
 object GenerationStore {
@@ -132,6 +134,7 @@ object GenerationStore {
                 updatedAt = root.optLong("updatedAt"),
                 sizeBytes = root.optLong("sizeBytes", 0L),
                 lastModified = root.optLong("lastModified", 0L),
+                vadMode = root.optString("vadMode", VadMode.ENERGY.name),
             )
         }.getOrNull()
     }
@@ -160,6 +163,7 @@ object GenerationStore {
             .put("updatedAt", checkpoint.updatedAt)
             .put("sizeBytes", checkpoint.sizeBytes)
             .put("lastModified", checkpoint.lastModified)
+            .put("vadMode", checkpoint.vadMode)
             .toString()
     }
 }

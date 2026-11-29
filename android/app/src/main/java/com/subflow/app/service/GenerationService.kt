@@ -33,6 +33,7 @@ import com.subflow.app.data.TranslationClient
 import com.subflow.app.data.TranslationMerger
 import com.subflow.app.data.TranslationRequest
 import com.subflow.app.data.TranslationSettings
+import com.subflow.app.data.VadMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -99,7 +100,9 @@ class GenerationService : Service() {
         var engine: AsrEngine? = null
         var wav: File? = null
         try {
-            val language = RecognitionSettings(applicationContext).language
+            val recognition = RecognitionSettings(applicationContext)
+            val language = recognition.language
+            val vadMode = recognition.vadMode
             val spec = ModelSelection.resolveFor(applicationContext, language)
             publish("检查模型…", 0.02f)
             if (!ModelManager.isInstalled(applicationContext, spec)) {
@@ -113,6 +116,7 @@ class GenerationService : Service() {
             val identity = MediaIdentityReader.of(applicationContext, uri)
             val existing = if (restart) null else GenerationStore.load(applicationContext, key, language)
             val resumable = existing != null &&
+                existing.vadMode == vadMode.name &&
                 File(existing.wavPath).isFile &&
                 existing.doneChunks > 0 &&
                 MediaIdentityReader.matches(
@@ -143,7 +147,12 @@ class GenerationService : Service() {
             }
 
             publish("加载本地语音模型…", 0.28f)
-            engine = AsrEngineFactory.create(applicationContext, spec, language)
+            engine = AsrEngineFactory.create(
+                applicationContext,
+                spec,
+                language,
+                strongBackgroundAudio = vadMode == VadMode.STRONG_BGM,
+            )
             engineRef = engine
 
             publish("识别语音（本地）…", 0.3f)
@@ -168,6 +177,7 @@ class GenerationService : Service() {
                                 updatedAt = System.currentTimeMillis(),
                                 sizeBytes = identity.sizeBytes,
                                 lastModified = identity.lastModified,
+                                vadMode = vadMode.name,
                             ),
                         )
                     },

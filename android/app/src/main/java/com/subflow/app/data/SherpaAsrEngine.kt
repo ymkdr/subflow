@@ -19,6 +19,7 @@ class SherpaAsrEngine(
     override val spec: ModelSpec,
     modelDir: File,
     requestedLanguage: AsrLanguage = spec.defaultLanguage,
+    private val segmenter: SpeechSegmenter = EnergySpeechSegmenter,
 ) : AsrEngine {
 
     private val language: AsrLanguage = spec.requireLanguage(requestedLanguage)
@@ -74,10 +75,7 @@ class SherpaAsrEngine(
             // Progress has two phases: scanning the file (fast) and then
             // recognizing each chunk (slow). Reporting only the scan made the
             // bar jump from 80% to 100% at the end.
-            val chunks = VadSegmenter.detect(
-                wav = wav,
-                onProgress = { p -> request.onProgress(p * 0.35f) },
-            )
+            val chunks = segmenter.detect(wav) { p -> request.onProgress(p * 0.35f) }
             val segments = mutableListOf<AsrSegment>()
             request.resume?.let { resume ->
                 segments += resume.segments
@@ -128,7 +126,7 @@ class SherpaAsrEngine(
                 if (segment.lang == null) segment.copy(lang = detectedLanguage) else segment
             }
             return AsrResult(
-                segments = AsrSegmentMerger.merge(tagged),
+                segments = AsrSegmentMerger.merge(tagged, maxGapMs = segmenter.mergeGapMs),
                 detectedLanguage = detectedLanguage,
             ).also { result ->
                 result.lastTokenTimestamps = lastTokenTimestamps
@@ -140,6 +138,7 @@ class SherpaAsrEngine(
 
     override fun release() {
         recognizer.release()
+        segmenter.release()
     }
 
     private data class Recognized(

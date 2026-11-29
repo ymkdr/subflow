@@ -1,0 +1,41 @@
+{
+ "energy": {
+  "segments": [
+   {
+    "start": 0.1,
+    "end": 12.75,
+    "text": "我方水晶正在被攻击。"
+   },
+   {
+    "start": 12.75,
+    "end": 18.8,
+    "text": "!"
+   },
+   {
+    "start": 20.2,
+    "end": 30.1,
+    "text": ", enemy Quadra kill."
+   }
+  ],
+  "count": 3,
+  "speech_s": 28.6,
+  "asr_s": 1.01
+ },
+ "silero": {
+  "segments": [
+   {
+    "start": 8.29,
+    "end": 10.66,
+    "text": "方水晶正在被攻击。"
+   },
+   {
+    "start": 29.25,
+    "end": 30.37,
+    "text": "K."
+   }
+  ],
+  "count": 2,
+  "speech_s": 3.5,
+  "asr_s": 0.15
+ }
+}

@@ -63,6 +63,20 @@ class GenerationStoreTest {
     }
 
     @Test
+    fun keepsVadModeAcrossRestart() {
+        val strong = checkpoint().copy(vadMode = VadMode.STRONG_BGM.name)
+        val restored = GenerationStore.decode(GenerationStore.encode(strong))
+        assertEquals(VadMode.STRONG_BGM.name, restored!!.vadMode)
+    }
+
+    @Test
+    fun oldCheckpointWithoutVadModeDefaultsToEnergy() {
+        val raw = GenerationStore.encode(checkpoint()).replace(",\"vadMode\":\"ENERGY\"", "")
+        val restored = GenerationStore.decode(raw)
+        assertEquals(VadMode.ENERGY.name, restored!!.vadMode)
+    }
+
+    @Test
     fun keepsLanguageNullWhenUnknown() {
         val restored = GenerationStore.decode(GenerationStore.encode(checkpoint()))
         assertNull(restored!!.segments[1].lang)
