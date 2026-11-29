@@ -62,6 +62,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var model by remember { mutableStateOf(settings.model) }
     var key by remember { mutableStateOf(settings.apiKey()) }
     var saveKey by remember { mutableStateOf(settings.saveKeyOnDevice) }
+    var autoGlossary by remember { mutableStateOf(settings.autoGlossary) }
     var testing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var messageIsError by remember { mutableStateOf(false) }
@@ -73,6 +74,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         settings.baseUrl = baseUrl
         settings.model = model
         settings.saveKeyOnDevice = saveKey
+        settings.autoGlossary = autoGlossary
         settings.setApiKey(key)
     }
 
@@ -167,6 +169,15 @@ fun SettingsScreen(onBack: () -> Unit) {
                 Checkbox(checked = saveKey, onCheckedChange = { saveKey = it })
                 Text("把 Key 保存在本机", style = MaterialTheme.typography.bodySmall)
             }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Checkbox(checked = autoGlossary, onCheckedChange = { autoGlossary = it })
+                Text("自动提取术语（多一次模型调用）", style = MaterialTheme.typography.bodySmall)
+            }
+            Text(
+                "开启后翻译前会自动提取人名/地名，保持译名一致；关闭可省 token。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Text(
                 "默认只放在内存里，关掉 App 就没了；勾选后写入本机存储，请自行评估风险。",
                 style = MaterialTheme.typography.bodySmall,

@@ -14,7 +14,7 @@ object AsrCueBuilder {
     fun build(
         segments: List<AsrSegment>,
         maxWidth: Int = 36,
-        maxDurationMs: Long = 7_000,
+        maxDurationMs: Long = 10_000,
         minDurationMs: Long = 900,
     ): List<SubtitleCue> {
         val cues = mutableListOf<SubtitleCue>()

@@ -29,6 +29,11 @@ class TranslationSettings(context: Context) {
         get() = prefs.getBoolean(KEY_SAVE_KEY, false)
         set(value) = prefs.edit().putBoolean(KEY_SAVE_KEY, value).apply()
 
+    /** Auto proper-noun extraction costs one extra model call; let the user opt out. */
+    var autoGlossary: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_GLOSSARY, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_GLOSSARY, value).apply()
+
     fun preset(): TranslationPreset = TranslationPresets.byId(presetId)
 
     /** Concrete base URL: the user's override, otherwise the preset default. */
@@ -63,6 +68,7 @@ class TranslationSettings(context: Context) {
         const val KEY_BASE_URL = "base_url"
         const val KEY_MODEL = "model"
         const val KEY_SAVE_KEY = "save_key"
+        const val KEY_AUTO_GLOSSARY = "auto_glossary"
         const val KEY_API_KEY = "api_key"
     }
 }

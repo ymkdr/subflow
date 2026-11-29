@@ -69,8 +69,8 @@ class AsrCueBuilderTest {
             listOf(
                 AsrSegment(
                     0,
-                    9_000,
-                    "this is a fairly long sentence without any punctuation and enough words to split",
+                    12_000,
+                    "this is a fairly long sentence without any punctuation and enough words to split again and again",
                 ),
             ),
             maxWidth = 200,
@@ -78,7 +78,7 @@ class AsrCueBuilderTest {
         assertTrue("expected more than one cue", cues.size >= 2)
         assertTrue(
             "cue exceeds max duration: " + cues.map { it.endMs - it.startMs },
-            cues.all { it.endMs - it.startMs <= 7_000 },
+            cues.all { it.endMs - it.startMs <= 10_000 },
         )
     }
 
