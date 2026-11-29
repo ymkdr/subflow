@@ -55,6 +55,9 @@ fun HomeScreen(
     pendingDone: Int = 0,
     onResumePending: () -> Unit = {},
     onDiscardPending: () -> Unit = {},
+    runningStage: String? = null,
+    runningProgress: Float = 0f,
+    onOpenRunning: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -114,6 +117,36 @@ fun HomeScreen(
             style = MaterialTheme.typography.bodySmall,
             color = Color(0xFF9AA1AE),
         )
+
+        val running = runningStage
+        if (running != null) {
+            Spacer(Modifier.height(12.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF17181C), RoundedCornerShape(14.dp))
+                    .padding(16.dp),
+            ) {
+                Text(
+                    "后台生成中",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    running + " · " + (runningProgress * 100).toInt() + "%",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFBFC4CF),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onOpenRunning,
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text("查看进度")
+                }
+            }
+        }
 
         val pending = pendingName
         if (pending != null) {

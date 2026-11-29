@@ -241,6 +241,17 @@ fun SubFlowApp() {
             translationSummary = translationSummary,
             pendingName = pendingCheckpoint?.videoName,
             pendingDone = pendingCheckpoint?.doneChunks ?: 0,
+            runningStage = (generationStatus as? GenerationStatus.Running)?.stage,
+            runningProgress = (generationStatus as? GenerationStatus.Running)?.progress ?: 0f,
+            onOpenRunning = {
+                val runningUri = GenerationHub.lastVideoUri
+                if (runningUri != null) {
+                    GenerationHub.onUserRequestedRunningScreen()
+                    screen = AppScreen.Generate(
+                        runningUri, GenerationHub.lastVideoName, GenerationHub.lastAudioOnly,
+                    )
+                }
+            },
             onResumePending = {
                 val checkpoint = pendingCheckpoint ?: return@HomeScreen
                 val savedLanguage = runCatching {

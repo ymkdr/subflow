@@ -30,6 +30,7 @@ if (-not ($devices -match "\tdevice")) {
 }
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
+Read-Host "准备好后按 Enter 开始抓取（会清空旧日志，然后请在手机上生成一条视频）"
 & $adb logcat -c | Out-Null
 Write-Host "日志已清空。现在在手机上复现问题（生成一条视频即可）。"
 if ($WaitSeconds -gt 0) {
