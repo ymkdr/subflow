@@ -123,7 +123,13 @@ class TranslationClient(
                 cursor++
             }
 
-            val parsed = requestWithRetry(batch, effectiveRequest)
+            val firstIndex = uniqueTexts[batch.first()]?.minOrNull() ?: 0
+            val lastIndex = uniqueTexts[batch.last()]?.maxOrNull() ?: firstIndex
+            val contextBefore = texts.getOrNull(firstIndex - 1)
+            val contextAfter = texts.getOrNull(lastIndex + 1)
+            val parsed = requestWithRetry(
+                batch, effectiveRequest, contextBefore, contextAfter,
+            )
             if (parsed == null) {
                 // Keep the source text for these lines; the rest still proceeds.
                 failed++
@@ -191,11 +197,16 @@ class TranslationClient(
 
     private data class BatchResult(val translations: List<String?>, val tokens: Int)
 
-    private fun requestWithRetry(lines: List<String>, request: TranslationRequest): BatchResult? {
+    private fun requestWithRetry(
+        lines: List<String>,
+        request: TranslationRequest,
+        contextBefore: String? = null,
+        contextAfter: String? = null,
+    ): BatchResult? {
         var lastError: Throwable? = null
         for (attempt in 0..maxRetries) {
             try {
-                return requestOnce(lines, request)
+                return requestOnce(lines, request, contextBefore, contextAfter)
             } catch (t: Throwable) {
                 lastError = t
                 if (attempt < maxRetries) Thread.sleep(600L * (attempt + 1))
@@ -207,10 +218,21 @@ class TranslationClient(
         return null
     }
 
-    private fun requestOnce(lines: List<String>, request: TranslationRequest): BatchResult {
+    private fun requestOnce(
+        lines: List<String>,
+        request: TranslationRequest,
+        contextBefore: String?,
+        contextAfter: String?,
+    ): BatchResult {
         val payload = JSONObject()
             .put("model", request.model)
-            .put("messages", buildMessages(lines, request.targetLanguage, request.glossary))
+            .put(
+                "messages",
+                buildMessages(
+                    lines, request.targetLanguage, request.glossary,
+                    contextBefore, contextAfter,
+                ),
+            )
             .put("response_format", JSONObject().put("type", "json_object"))
             .put("temperature", 0.2)
             .put("max_tokens", 4096)
@@ -251,6 +273,8 @@ class TranslationClient(
         lines: List<String>,
         targetLanguage: String,
         glossary: List<GlossaryTerm>,
+        contextBefore: String?,
+        contextAfter: String?,
     ): JSONArray {
         val source = JSONArray()
         lines.forEachIndexed { index, line ->
@@ -266,9 +290,22 @@ class TranslationClient(
                     term.source + " → " + term.target
                 } + "\n"
         }
+        val context = buildString {
+            if (!contextBefore.isNullOrBlank()) {
+                append("上一句（只作语境参考，不要翻译）：")
+                append(contextBefore)
+                append("\n")
+            }
+            if (!contextAfter.isNullOrBlank()) {
+                append("下一句（只作语境参考，不要翻译）：")
+                append(contextAfter)
+                append("\n")
+            }
+        }
         val user = "请逐条翻译下面的字幕，保持 id 一一对应，不要合并、拆分或增删条目。\n" +
             "译文要口语化、简洁，符合中文说话习惯；补全省略的主语/宾语时不要改变原意；" +
             "每条译文尽量完整，不要截断句子；保留人名、数字和专有名词。\n" +
+            context +
             glossaryLine +
             "输出格式必须严格为：{\"translations\":[{\"id\":0,\"zh\":\"译文\"}]}\n" +
             "字幕：\n" + source.toString()
