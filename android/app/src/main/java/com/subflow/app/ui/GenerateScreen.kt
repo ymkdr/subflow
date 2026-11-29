@@ -52,6 +52,7 @@ import com.subflow.app.data.ModelManager
 import com.subflow.app.data.ModelSelection
 import com.subflow.app.data.RecognitionSettings
 import com.subflow.app.data.SubtitleCue
+import com.subflow.app.data.SubtitleProjectStore
 import com.subflow.app.service.GenerationService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -77,6 +78,10 @@ fun GenerateScreen(
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
+    val savedProject = remember(videoUri) {
+        SubtitleProjectStore.load(context, videoUri.toString())?.takeIf { it.cues.isNotEmpty() }
+    }
+    var useSaved by remember(videoUri) { mutableStateOf(savedProject != null) }
     val status by GenerationHub.status.collectAsState()
 
     val notificationPermission = rememberLauncherForActivityResult(
@@ -85,6 +90,7 @@ fun GenerateScreen(
 
     // Offline build: install the bundled model before starting.
     LaunchedEffect(attempt) {
+        if (useSaved) return@LaunchedEffect
         if (modelMissing && BundledModel.isAvailable(context, spec)) {
             installing = true
             runCatching {
@@ -97,7 +103,8 @@ fun GenerateScreen(
         }
     }
 
-    LaunchedEffect(attempt, modelMissing) {
+    LaunchedEffect(attempt, modelMissing, useSaved) {
+        if (useSaved) return@LaunchedEffect
         if (modelMissing) return@LaunchedEffect
         if (status is GenerationStatus.Running) return@LaunchedEffect
         // A finished result belongs to its own video. For a different video we
@@ -138,13 +145,15 @@ fun GenerateScreen(
     }
 
     val running = status is GenerationStatus.Running
-    val stage = when (val current = status) {
+    val stage = if (useSaved) {
+        "已找到保存的字幕"
+    } else when (val current = status) {
         is GenerationStatus.Running -> current.stage
         is GenerationStatus.Done -> "完成"
         is GenerationStatus.Failed -> "已中断"
         GenerationStatus.Idle -> "准备中…"
     }
-    val progress = when (val current = status) {
+    val progress = if (useSaved) 1f else when (val current = status) {
         is GenerationStatus.Running -> current.progress
         is GenerationStatus.Done -> 1f
         else -> 0f
@@ -177,6 +186,23 @@ fun GenerateScreen(
             verticalArrangement = Arrangement.Center,
         ) {
             Text(videoName, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+            if (useSaved && savedProject != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "这条视频已有保存的字幕（" + savedProject.cues.size + " 条），不需要重新识别。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = { onReady(savedProject.cues) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("直接打开") }
+                TextButton(onClick = {
+                    useSaved = false
+                    attempt++
+                }) { Text("重新生成") }
+            }
             Spacer(Modifier.height(20.dp))
             Text(stage, style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(12.dp))

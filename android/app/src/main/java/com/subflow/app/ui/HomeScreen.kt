@@ -1,6 +1,7 @@
 package com.subflow.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.subflow.app.data.AsrLanguage
+import com.subflow.app.data.SavedSubtitleProject
 
 @Composable
 fun HomeScreen(
@@ -60,6 +62,8 @@ fun HomeScreen(
     runningProgress: Float = 0f,
     onOpenRunning: () -> Unit = {},
     onCancelRunning: () -> Unit = {},
+    recentProjects: List<SavedSubtitleProject> = emptyList(),
+    onOpenProject: (SavedSubtitleProject) -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -186,6 +190,42 @@ fun HomeScreen(
                         Text("放弃")
                     }
                 }
+            }
+        }
+
+        if (recentProjects.isNotEmpty() && running == null) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "最近字幕",
+                style = MaterialTheme.typography.titleSmall,
+                color = Color.White,
+            )
+            Spacer(Modifier.height(4.dp))
+            recentProjects.take(3).forEach { project ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenProject(project) }
+                        .background(Color(0xFF17181C), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            project.name.ifBlank { "视频" },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White,
+                            maxLines = 1,
+                        )
+                        Text(
+                            project.cues.size.toString() + " 条字幕 · 已保存",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF9AA1AE),
+                        )
+                    }
+                    Text("打开", style = MaterialTheme.typography.labelMedium, color = Color(0xFF8AB4FF))
+                }
+                Spacer(Modifier.height(6.dp))
             }
         }
 

@@ -29,6 +29,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.subflow.app.data.GenerationHub
 import com.subflow.app.data.GenerationStatus
 import com.subflow.app.data.SubtitleCue
+import com.subflow.app.data.SavedSubtitleProject
+import com.subflow.app.data.SubtitleProjectStore
 import com.subflow.app.data.SubtitleRepository
 import com.subflow.app.data.VadMode
 
@@ -138,6 +140,7 @@ fun SubFlowApp() {
     }
 
     var pendingCheckpoint by remember { mutableStateOf<com.subflow.app.data.GenerationCheckpoint?>(null) }
+    var recentProjects by remember { mutableStateOf<List<SavedSubtitleProject>>(emptyList()) }
     val generationStatus by GenerationHub.status.collectAsState()
     val autoOpenRunning by GenerationHub.autoOpenRunning.collectAsState()
     LaunchedEffect(resumed, generationStatus) {
@@ -255,6 +258,16 @@ fun SubFlowApp() {
             onCancelRunning = {
                 com.subflow.app.service.GenerationService.cancel(context)
             },
+            recentProjects = recentProjects,
+            onOpenProject = { project ->
+                val projectUri = Uri.parse(project.uri)
+                screen = AppScreen.Player(
+                    uri = projectUri,
+                    name = project.name,
+                    cues = project.cues,
+                    subtitleName = "已保存字幕",
+                )
+            },
             onResumePending = {
                 val checkpoint = pendingCheckpoint ?: return@HomeScreen
                 val savedLanguage = runCatching {
@@ -323,7 +336,10 @@ fun SubFlowApp() {
             videoName = current.name,
             initialCues = current.cues,
             initialSubtitleName = current.subtitleName,
-            onBack = { screen = AppScreen.Home },
+            onBack = {
+                recentProjects = SubtitleProjectStore.list(context)
+                screen = AppScreen.Home
+            },
         )
         is AppScreen.Generate -> GenerateScreen(
             videoUri = current.uri,
