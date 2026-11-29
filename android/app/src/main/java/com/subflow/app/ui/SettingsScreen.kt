@@ -19,7 +19,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -27,7 +26,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -40,8 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.subflow.app.data.GlossaryStore
-import com.subflow.app.data.GlossaryTerm
 import com.subflow.app.data.TranslationClient
 import com.subflow.app.data.TranslationPresets
 import com.subflow.app.data.TranslationRequest
@@ -59,7 +55,6 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val settings = remember { TranslationSettings(context) }
-    val glossaryStore = remember { GlossaryStore(context) }
     val scope = rememberCoroutineScope()
 
     var presetId by remember { mutableStateOf(settings.presetId) }
@@ -70,9 +65,6 @@ fun SettingsScreen(onBack: () -> Unit) {
     var testing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var messageIsError by remember { mutableStateOf(false) }
-    var glossary by remember { mutableStateOf(glossaryStore.terms()) }
-    var newSource by remember { mutableStateOf("") }
-    var newTarget by remember { mutableStateOf("") }
 
     val preset = TranslationPresets.byId(presetId)
 
@@ -246,68 +238,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.height(20.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(16.dp))
-            Text("术语表（可选）", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "翻译时强制使用这些译名，适合人名、地名、组织名。只保存在本机。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = newSource,
-                onValueChange = { newSource = it },
-                label = { Text("原文，例如 Kubera") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(6.dp))
-            OutlinedTextField(
-                value = newTarget,
-                onValueChange = { newTarget = it },
-                label = { Text("译文，例如 库贝拉") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(6.dp))
-            Button(
-                enabled = newSource.isNotBlank() && newTarget.isNotBlank(),
-                onClick = {
-                    val term = GlossaryTerm(newSource.trim(), newTarget.trim())
-                    glossary = (glossary.filterNot {
-                        it.source.equals(term.source, ignoreCase = true)
-                    } + term)
-                    glossaryStore.save(glossary)
-                    newSource = ""
-                    newTarget = ""
-                    messageIsError = false
-                    message = "术语已保存"
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("添加术语") }
-
-            if (glossary.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                glossary.forEach { term ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            term.source + " → " + term.target,
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        TextButton(onClick = {
-                            glossary = glossary.filterNot { it.source == term.source }
-                            glossaryStore.save(glossary)
-                        }) { Text("删除") }
-                    }
-                }
-            }
-
             Spacer(Modifier.height(28.dp))
         }
     }

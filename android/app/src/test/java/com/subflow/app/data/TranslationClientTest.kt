@@ -126,6 +126,30 @@ class TranslationClientTest {
     }
 
     @Test
+    fun extractsProperNounsAndPinsTheirTranslation() = runTest {
+        var bodies = mutableListOf<String>()
+        val transport = FakeTransport { call, body ->
+            bodies += body
+            if (call == 0) {
+                val terms = JSONArray()
+                    .put(JSONObject().put("source", "リリー").put("target", "莉莉"))
+                    .put(JSONObject().put("source", "クベラ").put("target", "库贝拉"))
+                reply(JSONObject().put("terms", terms).toString())
+            } else {
+                reply(translations(2))
+            }
+        }
+        val client = TranslationClient(transport, maxRetries = 0)
+        client.translate(
+            listOf("リリーお姉さん", "クベラとリリー"),
+            request(),
+        )
+        assertEquals(2, bodies.size)
+        assertTrue("glossary not pinned in batch", bodies[1].contains("リリー → 莉莉"))
+        assertTrue(bodies[1].contains("クベラ → 库贝拉"))
+    }
+
+    @Test
     fun parsesFencedAndNoisyJson() {
         val map = TranslationParser.parse("```json\n{\"translations\":[{\"id\":0,\"zh\":\"你好\"}]}\n```")
         assertEquals("你好", map[0])
