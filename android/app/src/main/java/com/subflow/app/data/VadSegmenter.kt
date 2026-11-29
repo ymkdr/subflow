@@ -220,7 +220,6 @@ object VadSegmenter {
  */
 object AsrSegmentMerger {
 
-    private val sentenceEnd = setOf('。', '！', '？', '!', '?', '；', ';')
 
     fun merge(
         segments: List<AsrSegment>,
@@ -234,7 +233,7 @@ object AsrSegmentMerger {
             if (previous != null &&
                 segment.startMs - previous.endMs < maxGapMs &&
                 segment.endMs - previous.startMs < maxSpanMs &&
-                previous.text.lastOrNull() !in sentenceEnd
+                !PunctuationRules.endsSentence(previous.text)
             ) {
                 merged[merged.lastIndex] = previous.copy(
                     endMs = segment.endMs,

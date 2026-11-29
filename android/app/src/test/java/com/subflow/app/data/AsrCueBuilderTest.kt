@@ -35,10 +35,62 @@ class AsrCueBuilderTest {
     }
 
     @Test
-    fun doesNotAppendChineseStopToEnglish() {
+    fun appendsEnglishStopToUnpunctuatedLatin() {
         val cues = AsrCueBuilder.build(listOf(AsrSegment(0, 2_000, "hello world")))
         assertEquals(1, cues.size)
-        assertEquals("hello world", cues[0].text)
+        assertEquals("hello world.", cues[0].text)
+    }
+
+    @Test
+    fun splitsEnglishSentencesAtPeriod() {
+        val cues = AsrCueBuilder.build(
+            listOf(AsrSegment(0, 6_000, "I am too old. I am too tired.")),
+            maxWidth = 80,
+        )
+        assertEquals(2, cues.size)
+        assertEquals("I am too old.", cues[0].text)
+        assertEquals("I am too tired.", cues[1].text)
+    }
+
+    @Test
+    fun doesNotSplitAbbreviationsOrDecimals() {
+        val cues = AsrCueBuilder.build(
+            listOf(AsrSegment(0, 6_000, "Mr. Smith paid 3.5 dollars. He left.")),
+            maxWidth = 80,
+        )
+        assertEquals(2, cues.size)
+        assertEquals("Mr. Smith paid 3.5 dollars.", cues[0].text)
+        assertEquals("He left.", cues[1].text)
+    }
+
+    @Test
+    fun capsCueDurationEvenWithoutPunctuation() {
+        val cues = AsrCueBuilder.build(
+            listOf(
+                AsrSegment(
+                    0,
+                    9_000,
+                    "this is a fairly long sentence without any punctuation and enough words to split",
+                ),
+            ),
+            maxWidth = 200,
+        )
+        assertTrue("expected more than one cue", cues.size >= 2)
+        assertTrue(
+            "cue exceeds max duration: " + cues.map { it.endMs - it.startMs },
+            cues.all { it.endMs - it.startMs <= 7_000 },
+        )
+    }
+
+    @Test
+    fun splitsEnglishQuestionAndExclamation() {
+        val cues = AsrCueBuilder.build(
+            listOf(AsrSegment(0, 5_000, "Why are you here? I don't know!")),
+            maxWidth = 80,
+        )
+        assertEquals(2, cues.size)
+        assertEquals("Why are you here?", cues[0].text)
+        assertEquals("I don't know!", cues[1].text)
     }
 
     @Test

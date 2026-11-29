@@ -192,29 +192,26 @@ class VadSegmenterTest {
     }
 
     @Test
-    fun mergerKeepsWordsSeparatedInLatinText() {
+    fun mergerKeepsPeriodEndedSentencesSeparate() {
         val merged = AsrSegmentMerger.merge(
             listOf(
                 AsrSegment(0, 1_000, "Hello world."),
                 AsrSegment(1_200, 2_000, "Today we test."),
             ),
         )
-        assertEquals(1, merged.size)
+        assertEquals(2, merged.size)
     }
 
     @Test
-    fun mergerAddsSpaceBetweenLatinSegments() {
-        // A short pause inside English speech used to produce "system.Today".
-        // ASCII "." is not a sentence end in the shipped punctuation set, so
-        // these two must be glued - with a space.
+    fun mergerJoinsUnpunctuatedLatinWithoutDroppingTheSpace() {
         val merged = AsrSegmentMerger.merge(
             listOf(
-                AsrSegment(0, 1_000, "system."),
+                AsrSegment(0, 1_000, "system"),
                 AsrSegment(1_200, 2_000, "Today"),
             ),
         )
         assertEquals(1, merged.size)
-        assertEquals("system. Today", merged[0].text)
+        assertEquals("system Today", merged[0].text)
     }
 
     @Test
