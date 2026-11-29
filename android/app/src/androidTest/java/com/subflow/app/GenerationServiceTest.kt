@@ -66,6 +66,38 @@ class GenerationServiceTest {
         assertTrue("no cues", done!!.cues.isNotEmpty())
     }
 
+    /** SF-205: 30-minute audio benchmark (memory/time are sampled by adb). */
+    @Test
+    fun longVideoBenchmark() {
+        val wav = File(context.getExternalFilesDir(null), "long30.wav")
+        assumeTrue("long30.wav not pushed", wav.isFile)
+        assumeTrue(
+            "multilingual model not installed",
+            ModelManager.isInstalled(context, ModelCatalog.SENSEVOICE_SMALL),
+        )
+        val language = com.subflow.app.data.RecognitionSettings(context).language
+        GenerationStore.clear(context, Uri.fromFile(wav).toString(), language)
+        GenerationHub.reset()
+
+        val started = System.currentTimeMillis()
+        GenerationService.start(
+            context, Uri.fromFile(wav), "long30.wav", audioOnly = true, skipTranslation = true,
+        )
+
+        val deadline = started + 20 * 60_000
+        var done: GenerationStatus.Done? = null
+        while (System.currentTimeMillis() < deadline) {
+            val status = GenerationHub.status.value
+            if (status is GenerationStatus.Done) { done = status; break }
+            if (status is GenerationStatus.Failed) error("failed: " + status.message)
+            Thread.sleep(1_000)
+        }
+        val elapsed = (System.currentTimeMillis() - started) / 1000
+        android.util.Log.i("LongBench", "elapsedSec=" + elapsed + " cues=" + (done?.cues?.size ?: -1))
+        assertTrue("did not finish in 20 min", done != null)
+        assertTrue("no cues", done!!.cues.isNotEmpty())
+    }
+
     @Test
     fun cancelKeepsCheckpointForRetry() {
         val wav = File(context.getExternalFilesDir(null), "clip1.wav")
