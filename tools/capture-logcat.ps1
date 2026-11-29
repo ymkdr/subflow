@@ -1,10 +1,13 @@
-﻿param(
+﻿#Requires -Version 5.1
+param(
     [string]$OutDir = "D:\字幕生成\.tmp-logs",
-    [int]$WaitSeconds = 0
+    [int]$TimeoutSeconds = 600,
+    [int]$AfterAsrSeconds = 20
 )
 
-# Capture SubFlow logs for one reproduction. No Android SDK knowledge needed:
-#   powershell -ExecutionPolicy Bypass -File D:\字幕生成\tools\capture-logcat.ps1
+# Auto-capture: run this script once, then generate subtitles on the phone.
+# No second Enter is needed; the script stops itself when it sees
+# stage=translate, or shortly after stage=asr when translation is skipped.
 
 $ErrorActionPreference = "Stop"
 $candidates = @(
@@ -30,31 +33,52 @@ if (-not ($devices -match "\tdevice")) {
 }
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
-Read-Host "准备好后按 Enter 开始抓取（会清空旧日志，然后请在手机上生成一条视频）"
-& $adb logcat -c | Out-Null
-Write-Host "日志已清空。现在在手机上复现问题（生成一条视频即可）。"
-if ($WaitSeconds -gt 0) {
-    Write-Host ("等待 " + $WaitSeconds + " 秒…")
-    Start-Sleep -Seconds $WaitSeconds
-} else {
-    Read-Host "生成完成后再按 Enter（不要提前按，提前按只会抓到一半日志）"
-}
-
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$raw = Join-Path $OutDir ("subflow-" + $stamp + "-raw.txt")
 $all = Join-Path $OutDir ("subflow-" + $stamp + "-full.txt")
 $filtered = Join-Path $OutDir ("subflow-" + $stamp + "-stage.txt")
-$log = & $adb logcat -d -v threadtime
+
+& $adb logcat -c | Out-Null
+Write-Host "日志已清空。现在去手机上生成一条字幕；脚本会自动等待，不用再按任何键。"
+Write-Host ("生成完成后会自动停止（最多等 " + $TimeoutSeconds + " 秒）。")
+
+$proc = Start-Process -FilePath $adb -ArgumentList @("logcat", "-v", "threadtime") `
+    -RedirectStandardOutput $raw -NoNewWindow -PassThru
+
+$sawAsr = $false
+$asrSeenAt = 0
+$stopped = $false
+for ($i = 0; $i -lt $TimeoutSeconds; $i++) {
+    Start-Sleep -Seconds 1
+    $text = ""
+    try { $text = Get-Content -LiteralPath $raw -Raw -ErrorAction SilentlyContinue } catch { }
+    if ($text -match "stage=translate") { $stopped = $true; break }
+    if ($text -match "stage=asr") {
+        if (-not $sawAsr) { $sawAsr = $true; $asrSeenAt = $i }
+        elseif ($i -ge ($asrSeenAt + $AfterAsrSeconds)) { $stopped = $true; break }
+    }
+}
+
+if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Milliseconds 500
+
+$log = @()
+try { $log = Get-Content -LiteralPath $raw -ErrorAction SilentlyContinue } catch { }
 $log | Out-File -FilePath $all -Encoding utf8
 $log | Select-String -Pattern "stage=|GenerationService|AndroidRuntime|com.subflow.app|FATAL" |
     Out-File -FilePath $filtered -Encoding utf8
 
-$stageCount = ($log | Select-String -Pattern "stage=").Count
-if ($stageCount -lt 2) {
-    Write-Host ("警告：只抓到 " + $stageCount + " 行 stage=，可能生成还没结束就按了 Enter；请重新跑一次。")
-}
-
+$stageLines = $log | Select-String -Pattern "stage="
 Write-Host ""
 Write-Host "已保存："
 Write-Host "  完整日志：$all"
 Write-Host "  重点日志：$filtered"
-Write-Host "把重点日志发我即可；崩溃类问题发完整日志。"
+if ($stageLines) {
+    Write-Host ""
+    Write-Host "本次耗时："
+    $stageLines | ForEach-Object { Write-Host ("  " + $_.Line) }
+} else {
+    Write-Host ""
+    Write-Host "警告：没有抓到 stage= 行。可能脚本启动前生成已经结束；请先运行脚本，再去手机生成。"
+}
+Write-Host "把上面三步耗时发我即可；崩溃/闪退发完整日志。"
