@@ -201,6 +201,11 @@ fun GenerateScreen(
                 val resumable = remember(videoUri) {
                     GenerationStore.load(context, videoUri.toString(), language) != null
                 }
+                TextButton(onClick = {
+                    GenerationService.cancel(context)
+                }) {
+                    Text("取消生成")
+                }
                 if (resumable) {
                     TextButton(onClick = {
                         GenerationService.cancel(context)
