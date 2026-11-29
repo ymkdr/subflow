@@ -22,10 +22,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.subflow.app.data.SrtWriter
 import com.subflow.app.data.SubtitleCue
+import com.subflow.app.data.SubtitleEditStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,15 +53,20 @@ fun ResultScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val editKey = "result:" + title
+    var editedCues by remember {
+        mutableStateOf(SubtitleEditStore.editedFor(editKey, cues) ?: cues)
+    }
+    var showEditor by remember { mutableStateOf(false) }
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/x-subrip"),
     ) { uri ->
-        if (uri != null && cues.isNotEmpty()) {
+        if (uri != null && editedCues.isNotEmpty()) {
             scope.launch {
                 runCatching {
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { output ->
-                            SrtWriter.write(cues, output)
+                            SrtWriter.write(editedCues, output)
                         } ?: error("无法写入文件")
                     }
                 }.onSuccess {
@@ -70,11 +81,14 @@ fun ResultScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("识别结果 · " + cues.size + " 条", maxLines = 1) },
+                title = { Text("识别结果 · " + editedCues.size + " 条", maxLines = 1) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
                     }
+                },
+                actions = {
+                    TextButton(onClick = { showEditor = true }) { Text("编辑") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
@@ -109,7 +123,7 @@ fun ResultScreen(
                     }
                 }
             }
-            items(cues) { cue ->
+            items(editedCues) { cue ->
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -126,6 +140,20 @@ fun ResultScreen(
                 }
             }
           }
+    }
+
+    if (showEditor) {
+        SubtitleEditorSheet(
+            cues = editedCues,
+            positionMs = 0L,
+            initialMode = com.subflow.app.data.SubtitleDisplayMode.TRANSLATION,
+            showPlayhead = false,
+            onCuesChange = { edited ->
+                editedCues = edited
+                SubtitleEditStore.save(editKey, cues, edited)
+            },
+            onDismiss = { showEditor = false },
+        )
     }
 }
 

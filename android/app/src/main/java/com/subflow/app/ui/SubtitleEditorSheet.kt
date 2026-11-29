@@ -50,6 +50,7 @@ fun SubtitleEditorSheet(
     cues: List<SubtitleCue>,
     positionMs: Long,
     initialMode: SubtitleDisplayMode = SubtitleDisplayMode.TRANSLATION,
+    showPlayhead: Boolean = true,
     onCuesChange: (List<SubtitleCue>) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -143,15 +144,19 @@ fun SubtitleEditorSheet(
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         ShiftButton("起点 -50") { updateSelected(SubtitleTiming.shiftStart(cue, -50)) }
                         ShiftButton("起点 +50") { updateSelected(SubtitleTiming.shiftStart(cue, 50)) }
-                        ShiftButton("起点=画面") {
-                            updateSelected(SubtitleTiming.startAt(cue, positionMs))
+                        if (showPlayhead) {
+                            ShiftButton("起点=画面") {
+                                updateSelected(SubtitleTiming.startAt(cue, positionMs))
+                            }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         ShiftButton("终点 -50") { updateSelected(SubtitleTiming.shiftEnd(cue, -50)) }
                         ShiftButton("终点 +50") { updateSelected(SubtitleTiming.shiftEnd(cue, 50)) }
-                        ShiftButton("终点=画面") {
-                            updateSelected(SubtitleTiming.endAt(cue, positionMs))
+                        if (showPlayhead) {
+                            ShiftButton("终点=画面") {
+                                updateSelected(SubtitleTiming.endAt(cue, positionMs))
+                            }
                         }
                     }
                     OutlinedTextField(
@@ -175,6 +180,17 @@ fun SubtitleEditorSheet(
                             maxLines = 3,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                    }
+                    if (showPlayhead) {
+                        val split = SubtitleTiming.splitAt(cue, positionMs)
+                        if (split != null) {
+                            TextButton(onClick = {
+                                val copy = edited.toMutableList()
+                                copy[selected] = split.first
+                                copy.add(selected + 1, split.second)
+                                apply(copy)
+                            }) { Text("在画面拆分") }
+                        }
                     }
                     if (selected < edited.lastIndex) {
                         TextButton(onClick = {
