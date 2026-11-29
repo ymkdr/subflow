@@ -149,7 +149,9 @@ fun HomeScreen(
         }
 
         val pending = pendingName
-        if (pending != null) {
+        // While a job is running, an older "上次未完成" checkpoint is confusing:
+        // hide it until the current job leaves the Running state.
+        if (pending != null && running == null) {
             Spacer(Modifier.height(12.dp))
             Column(
                 modifier = Modifier
