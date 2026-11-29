@@ -42,8 +42,10 @@ data class TranslationRequest(
     val targetLanguage: String = "简体中文",
     val maxLinesPerBatch: Int = 15,
     val maxCharsPerBatch: Int = 1200,
-    /** Source → target names that must be used consistently. */
+    /** Manual overrides; normally empty. */
     val glossary: List<GlossaryTerm> = emptyList(),
+    /** Let the client extract proper nouns and pin their Chinese names. */
+    val autoGlossary: Boolean = true,
 )
 
 data class TranslationResult(
@@ -74,6 +76,16 @@ class TranslationClient(
     ): TranslationResult = withContext(Dispatchers.IO) {
         require(request.baseUrl.isNotBlank()) { "请先填写 Base URL" }
         require(request.model.isNotBlank()) { "请先填写模型名" }
+
+        val autoTerms = if (request.autoGlossary) {
+            runCatching { extractGlossary(texts, request) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val mergedGlossary = (request.glossary + autoTerms.filter { auto ->
+            request.glossary.none { it.source.equals(auto.source, ignoreCase = true) }
+        }).take(60)
+        val effectiveRequest = request.copy(glossary = mergedGlossary)
 
         val output = arrayOfNulls<String>(texts.size)
         val cache = HashMap<String, String>()
@@ -111,7 +123,7 @@ class TranslationClient(
                 cursor++
             }
 
-            val parsed = requestWithRetry(batch, request)
+            val parsed = requestWithRetry(batch, effectiveRequest)
             if (parsed == null) {
                 // Keep the source text for these lines; the rest still proceeds.
                 failed++
@@ -129,6 +141,52 @@ class TranslationClient(
         }
 
         TranslationResult(translations = output.toList(), failedBatches = failed, totalTokens = tokens)
+    }
+
+    /**
+     * One small extra call, only when at least two candidate proper nouns are
+     * found. A failure here must never block translation: it just means no
+     * auto glossary for this run.
+     */
+    private fun extractGlossary(
+        texts: List<String>,
+        request: TranslationRequest,
+    ): List<GlossaryTerm> {
+        if (texts.size < 2) return emptyList()
+        val candidates = AutoGlossary.candidates(texts)
+        if (candidates.size < 2) return emptyList()
+
+        val system = "你是影视字幕的术语助手。只输出 JSON，不要解释、不要 Markdown。"
+        val user = "从下面的候选词中挑出人名、地名、组织名、作品名等专有名词，" +
+            "给出简体中文译名。普通名词、动词、形容词不要收录。\n" +
+            "输出格式严格为：{\"terms\":[{\"source\":\"原文\",\"target\":\"中文译名\"}]}\n" +
+            "候选词：\n" + candidates.joinToString("\n")
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", system))
+            .put(JSONObject().put("role", "user").put("content", user))
+        val payload = JSONObject()
+            .put("model", request.model)
+            .put("messages", messages)
+            .put("response_format", JSONObject().put("type", "json_object"))
+            .put("temperature", 0.1)
+            .put("max_tokens", 800)
+        val headers = mutableMapOf("Content-Type" to "application/json; charset=utf-8")
+        if (request.apiKey.isNotBlank()) {
+            headers["Authorization"] = "Bearer " + request.apiKey.trim()
+        }
+        val response = transport.post(
+            TranslationPresets.endpointFor(request.baseUrl),
+            headers,
+            payload.toString(),
+        )
+        if (response.code !in 200..299) return emptyList()
+        val content = JSONObject(response.body)
+            .optJSONArray("choices")
+            ?.optJSONObject(0)
+            ?.optJSONObject("message")
+            ?.optString("content")
+            .orEmpty()
+        return AutoGlossary.parseTerms(content)
     }
 
     private data class BatchResult(val translations: List<String?>, val tokens: Int)
