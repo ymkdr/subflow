@@ -211,7 +211,12 @@ class GenerationService : Service() {
             GenerationHub.publish(GenerationStatus.Done(cues, note))
             notify("完成", "共 " + cues.size + " 条字幕", 100)
         } catch (t: Throwable) {
-            fail(t.message ?: "生成失败")
+            // Cancellation is expected; everything else gets an actionable text.
+            if (t is kotlinx.coroutines.CancellationException) {
+                fail("已取消")
+            } else {
+                fail(com.subflow.app.data.UserError.messageFor(t))
+            }
         } finally {
             currentUri = null
             releaseEngine()
