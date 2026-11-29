@@ -79,9 +79,19 @@ class SherpaAsrEngine(
                 onProgress = { p -> request.onProgress(p * 0.35f) },
             )
             val segments = mutableListOf<AsrSegment>()
+            request.resume?.let { resume ->
+                segments += resume.segments
+                if (chunks.isNotEmpty() && resume.doneChunks > 0) {
+                    request.onProgress(0.35f + 0.65f * resume.doneChunks / chunks.size)
+                }
+            }
             var detected: AsrLanguage? = null
             var lastTokenTimestamps: List<Float> = emptyList()
             chunks.forEachIndexed { index, chunk ->
+                // Already recognized before the process died.
+                if (request.resume != null && index < request.resume.doneChunks) {
+                    return@forEachIndexed
+                }
                 val samples = wav.read(
                     chunk.startSample,
                     (chunk.endSample - chunk.startSample).toInt(),
@@ -107,6 +117,8 @@ class SherpaAsrEngine(
                             ?: language.takeIf { it != AsrLanguage.AUTO },
                     )
                 }
+                // Persist progress after every chunk (the service writes it).
+                request.onCheckpoint(index + 1, segments.toList())
             }
             // SenseVoice's C++ API reports the language, but the Android
             // binding returns an empty string, so fall back to a script guess.
