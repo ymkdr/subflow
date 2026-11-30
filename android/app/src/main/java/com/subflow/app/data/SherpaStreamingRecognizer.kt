@@ -76,9 +76,13 @@ class SherpaStreamingRecognizer private constructor(
                     numThreads = 4,
                     debug = false,
                     provider = "cpu",
-                    // The zh-14M 2023 model is the first-gen zipformer
-                    // architecture; "zipformer2" expects extra metadata.
-                    modelType = "zipformer",
+                    modelType = spec.onlineModelType,
+                    modelingUnit = spec.modelingUnit,
+                    bpeVocab = if (spec.bpeVocabFile.isNotBlank()) {
+                        File(dir, spec.bpeVocabFile).absolutePath
+                    } else {
+                        ""
+                    },
                 ),
                 // Pause ~0.6 s ends a sentence; 8 s caps very long speech.
                 endpointConfig = EndpointConfig(

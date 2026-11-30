@@ -30,7 +30,12 @@ enum class ModelFamily(
      */
     STREAMING_ZIPFORMER(
         displayName = "流式 Zipformer",
-        supportedLanguages = setOf(AsrLanguage.ZH),
+        supportedLanguages = setOf(
+            AsrLanguage.AUTO,
+            AsrLanguage.ZH,
+            AsrLanguage.EN,
+            AsrLanguage.JA,
+        ),
     ),
 
     /** Multilingual, word-level timestamps, slower than SenseVoice. */
@@ -95,6 +100,11 @@ data class ModelSpec(
     val numThreads: Int = 4,
     /** False while the engine branch is not implemented yet (D2). */
     val available: Boolean = false,
+    /** sherpa online model type: "zipformer" or "zipformer2". */
+    val onlineModelType: String = "zipformer",
+    /** BBPE models need the modeling unit and the bpe vocab file. */
+    val modelingUnit: String = "",
+    val bpeVocabFile: String = "",
 )
 
 /**
@@ -220,6 +230,55 @@ object ModelCatalog {
         defaultLanguage = AsrLanguage.ZH,
         supportsLanguageDetection = false,
         available = true,
+        onlineModelType = "zipformer",
+    )
+
+    /**
+     * Optional multilingual streaming model (ja/en/zh/...), ~340 MB.
+     * Downloaded on demand from the domestic mirror; never bundled in the APK
+     * and never fetched at install time.
+     */
+    val STREAMING_ZIPFORMER_MULTILINGUAL = ModelSpec(
+        id = "streaming-zipformer-multilingual",
+        displayName = "多语流式模型（日/英/中）",
+        family = ModelFamily.STREAMING_ZIPFORMER,
+        sizeLabel = "约 340 MB",
+        dirName = "streaming-zipformer-multilingual",
+        requiredFiles = listOf(
+            ModelFile("encoder-epoch-75-avg-11-chunk-16-left-128.int8.onnx", expectedBytes = 296_583_597L),
+            ModelFile("decoder-epoch-75-avg-11-chunk-16-left-128.onnx", expectedBytes = 33_837_085L),
+            ModelFile("joiner-epoch-75-avg-11-chunk-16-left-128.int8.onnx", expectedBytes = 8_257_421L),
+            ModelFile("tokens.txt", expectedBytes = 195_244L),
+            ModelFile("bpe.model", expectedBytes = 476_049L),
+        ),
+        sources = mapOf(
+            "encoder-epoch-75-avg-11-chunk-16-left-128.int8.onnx" to mirrorUrls(
+                "csukuangfj/sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10",
+                "encoder-epoch-75-avg-11-chunk-16-left-128.int8.onnx",
+            ),
+            "decoder-epoch-75-avg-11-chunk-16-left-128.onnx" to mirrorUrls(
+                "csukuangfj/sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10",
+                "decoder-epoch-75-avg-11-chunk-16-left-128.onnx",
+            ),
+            "joiner-epoch-75-avg-11-chunk-16-left-128.int8.onnx" to mirrorUrls(
+                "csukuangfj/sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10",
+                "joiner-epoch-75-avg-11-chunk-16-left-128.int8.onnx",
+            ),
+            "tokens.txt" to mirrorUrls(
+                "csukuangfj/sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10",
+                "tokens.txt",
+            ),
+            "bpe.model" to mirrorUrls(
+                "csukuangfj/sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10",
+                "bpe.model",
+            ),
+        ),
+        defaultLanguage = AsrLanguage.AUTO,
+        supportsLanguageDetection = false,
+        available = true,
+        onlineModelType = "zipformer2",
+        modelingUnit = "bbpe",
+        bpeVocabFile = "bpe.model",
     )
 
     /** Registered as the accuracy-first fallback for D2/D5. */
@@ -242,6 +301,7 @@ object ModelCatalog {
         PARAFORMER_ZH,
         SENSEVOICE_SMALL,
         STREAMING_ZIPFORMER_ZH,
+        STREAMING_ZIPFORMER_MULTILINGUAL,
         WHISPER_BASE,
     )
 
