@@ -32,10 +32,25 @@ class WavWriter(
         dataBytes += buffer.array().size
     }
 
+    /**
+     * Flushes buffered audio and patches the header without closing, so a
+     * process death mid-recording still leaves a readable WAV (SF-401: system
+     * audio capture can run for an hour; the old close-only header write left
+     * 0-byte files when the service was killed).
+     */
+    fun flush() {
+        output.flush()
+        patchHeader(dataBytes)
+    }
+
     fun close() {
         output.flush()
         output.close()
+        patchHeader(dataBytes)
+    }
 
+    private fun patchHeader(bytes: Long) {
+        val dataBytes = bytes
         val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
         header.put("RIFF".toByteArray(Charsets.US_ASCII))
         header.putInt((36 + dataBytes).toInt())
@@ -51,9 +66,11 @@ class WavWriter(
         header.put("data".toByteArray(Charsets.US_ASCII))
         header.putInt(dataBytes.toInt())
 
-        RandomAccessFile(file, "rw").use { raf ->
-            raf.seek(0)
-            raf.write(header.array())
+        runCatching {
+            RandomAccessFile(file, "rw").use { raf ->
+                raf.seek(0)
+                raf.write(header.array())
+            }
         }
     }
 }

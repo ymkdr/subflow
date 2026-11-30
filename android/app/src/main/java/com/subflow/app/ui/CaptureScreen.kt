@@ -1,0 +1,254 @@
+package com.subflow.app.ui
+
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.subflow.app.data.CaptureHub
+import com.subflow.app.data.CaptureStatus
+import com.subflow.app.service.SystemAudioService
+
+/**
+ * SF-401 setup/recording screen for system-audio capture.
+ *
+ * The screen only asks for consent and starts the foreground service; the
+ * recording itself keeps running when the user leaves for another app.
+ */
+@Composable
+fun CaptureScreen(
+    onBack: () -> Unit,
+    onStopRequested: () -> Unit,
+) {
+    val context = LocalContext.current
+    val projectionManager = remember { context.getSystemService(MediaProjectionManager::class.java) }
+    var status by remember { mutableStateOf<CaptureStatus>(CaptureHub.status.value) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        CaptureHub.status.collect { status = it }
+    }
+
+    val consent = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            runCatching { SystemAudioService.start(context, result.resultCode, data) }
+                .onFailure { message = it.message ?: "无法启动录制" }
+            message = "开始录制：切到视频 App 播放，停止后会自动生成字幕。"
+        } else {
+            message = "没有授权，无法采集系统声音。"
+        }
+    }
+    val audioPermission = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            runCatching { consent.launch(projectionManager.createScreenCaptureIntent()) }
+                .onFailure { message = "这台设备无法弹出录屏授权页。" }
+        } else {
+            message = "需要「录音」权限才能采集系统声音。"
+        }
+    }
+
+    fun begin() {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            audioPermission.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        runCatching { consent.launch(projectionManager.createScreenCaptureIntent()) }
+            .onFailure { message = "这台设备无法弹出录屏授权页。" }
+    }
+
+    // Recording keeps running in the foreground service when the user leaves;
+    // it can be stopped from the notification or by coming back here.
+    BackHandler { onBack() }
+
+    val recording = status as? CaptureStatus.Recording
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(listOf(Color(0xFF111827), Color(0xFF0E0E10))),
+            )
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState()),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "返回",
+                    tint = Color.White,
+                )
+            }
+            Text(
+                "录制系统声音",
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White,
+            )
+        }
+
+        Column(Modifier.padding(horizontal = 24.dp)) {
+            Text(
+                "把其他 App 正在播放的声音录下来，停止后按音频生成字幕。不保存画面。",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFFBFC4CF),
+            )
+            Spacer(Modifier.height(16.dp))
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF17181C)),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.GraphicEq, contentDescription = null, tint = Color(0xFF8AB4FF))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            when {
+                                recording != null -> "正在录制 " + formatCaptureTime(recording.elapsedMs)
+                                status is CaptureStatus.Finishing -> "正在收尾…"
+                                status is CaptureStatus.Failed -> "录制失败"
+                                else -> "未在录制"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
+                        )
+                    }
+                    if (recording != null) {
+                        Spacer(Modifier.height(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .background(Color(0xFF25272E), RoundedCornerShape(3.dp)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth((recording.level * 8f).coerceIn(0.01f, 1f))
+                                    .height(6.dp)
+                                    .background(Color(0xFF7BD88F), RoundedCornerShape(3.dp)),
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            if (recording.level < 0.002f) {
+                                "几乎没有声音：确认视频在播放，或这个 App 禁止被采集（DRM / 版权）。"
+                            } else {
+                                "有声音输入。停止后会自动识别并翻译。"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (recording.level < 0.002f) Color(0xFFFFB4AB) else Color(0xFF9AA1AE),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            if (recording == null) {
+                Button(
+                    onClick = { begin() },
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    enabled = status !is CaptureStatus.Finishing,
+                ) { Text("开始录制（需要录屏授权）") }
+            } else {
+                Button(
+                    onClick = {
+                        SystemAudioService.stop(context)
+                        onStopRequested()
+                    },
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Filled.Stop, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("停止并生成字幕")
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { onBack() },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text("继续录制（回首页）") }
+            }
+
+            val error = status as? CaptureStatus.Failed
+            val text = message ?: error?.message
+            if (text != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(text, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFB4AB))
+            }
+
+            Spacer(Modifier.height(20.dp))
+            Text(
+                "能录到：普通视频/音乐/浏览器播放的声音。录不到：Netflix 等 DRM 内容、通话、被 App 主动禁止采集的声音、静音状态。",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF9AA1AE),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "录完再识别，字幕时间轴从录制开始算，和外部播放器进度没有对应关系；要在外部视频上同步显示，用首页的「悬浮字幕」。",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF9AA1AE),
+            )
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+private fun formatCaptureTime(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    return (total / 60).toString() + ":" + (total % 60).toString().padStart(2, '0')
+}

@@ -156,6 +156,21 @@ fun OverlayScreen(onBack: () -> Unit) {
 
     val showing = status as? OverlayStatus.Showing
 
+    /**
+     * SF-404: while the overlay is running the service owns the offset (so the
+     * change applies immediately and lands in the notification); otherwise this
+     * screen writes it to SharedPreferences for the next start.
+     */
+    fun nudgeDelay(deltaMs: Long) {
+        val next = (config.delayMs + deltaMs).coerceIn(-30_000L, 30_000L)
+        config = config.copy(delayMs = next)
+        if (showing != null) {
+            OverlaySubtitleService.nudgeDelay(context, deltaMs)
+        } else {
+            preferences.save(config)
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -291,7 +306,60 @@ fun OverlayScreen(onBack: () -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
+            Text("4 · 字幕同步", style = MaterialTheme.typography.titleSmall, color = Color.White)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "对不上口型时手动微调：字幕偏早就点「字幕晚」，偏晚就点「字幕早」。通知栏里也能调。",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF9AA1AE),
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = false,
+                    onClick = { nudgeDelay(-500L) },
+                    label = { Text("字幕晚 0.5s") },
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = { nudgeDelay(500L) },
+                    label = { Text("字幕早 0.5s") },
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = false,
+                    onClick = { nudgeDelay(-100L) },
+                    label = { Text("字幕晚 0.1s") },
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = { nudgeDelay(100L) },
+                    label = { Text("字幕早 0.1s") },
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "当前偏移：" + delayLabel(config.delayMs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF8AB4FF),
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = {
+                    val current = config.delayMs
+                    if (showing != null && current != 0L) {
+                        OverlaySubtitleService.nudgeDelay(context, -current)
+                    } else {
+                        preferences.save(config.copy(delayMs = 0L))
+                    }
+                    config = config.copy(delayMs = 0L)
+                }) { Text("归零") }
+            }
+
+            Spacer(Modifier.height(12.dp))
             Button(
                 onClick = { startOverlay() },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -380,6 +448,13 @@ private fun ProjectRow(
             color = if (selected) Color(0xFF7BD88F) else Color(0xFF8AB4FF),
         )
     }
+}
+
+private fun delayLabel(delayMs: Long): String {
+    if (delayMs == 0L) return "无偏移"
+    val seconds = kotlin.math.abs(delayMs) / 1000.0
+    val text = String.format(java.util.Locale.US, "%.1f s", seconds)
+    return if (delayMs > 0) "字幕提前 " + text else "字幕延后 " + text
 }
 
 private fun overlayStatusLine(showing: OverlayStatus.Showing): String {
