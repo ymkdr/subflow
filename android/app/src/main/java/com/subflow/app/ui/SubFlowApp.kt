@@ -84,6 +84,14 @@ fun SubFlowApp() {
     // Overlay setup is reachable from both Home and Settings; Back returns to
     // whichever page the user came from instead of always dumping them Home.
     var overlayBackTo by remember { mutableStateOf<AppScreen>(AppScreen.Home) }
+    // Direction of the next transition. Deriving it from "target != Home" was
+    // wrong for sibling pages (e.g. Settings -> Overlay -> Back to Settings
+    // looked like going deeper). Every navigation states its direction.
+    var navForward by remember { mutableStateOf(true) }
+    fun go(target: AppScreen, forward: Boolean = true) {
+        navForward = forward
+        screen = target
+    }
 
     // ACTION_GET_CONTENT instead of OPEN_DOCUMENT: some vendor "Files" apps
     // (e.g. version 45.0.0.8 on the tester's device) crash on OPEN_DOCUMENT.
@@ -98,7 +106,7 @@ fun SubFlowApp() {
                 )
             }
             val name = SubtitleRepository.displayName(context, uri) ?: "本地视频"
-            screen = AppScreen.Player(uri, name)
+            go(AppScreen.Player(uri, name))
         }
     }
 
@@ -125,7 +133,7 @@ fun SubFlowApp() {
                     com.subflow.app.service.GenerationService.start(context, uri, name, audioOnly)
                 }
             }
-            screen = AppScreen.Generate(uri, name, audioOnly)
+            go(AppScreen.Generate(uri, name, audioOnly))
         }
     }
 
@@ -156,7 +164,7 @@ fun SubFlowApp() {
             // Tapping the recording notification should land on the capture screen.
             if (com.subflow.app.data.CaptureHub.openRequested) {
                 com.subflow.app.data.CaptureHub.openRequested = false
-                screen = AppScreen.Capture
+                go(AppScreen.Capture)
             }
         }
     }
@@ -174,8 +182,10 @@ fun SubFlowApp() {
                 // Back from the progress screen keeps the job alive but must not
                 // immediately drag the user back into it.
                 if (autoOpenRunning) {
-                    screen = AppScreen.Generate(
-                        uri, GenerationHub.lastVideoName, GenerationHub.lastAudioOnly,
+                    go(
+                        AppScreen.Generate(
+                            uri, GenerationHub.lastVideoName, GenerationHub.lastAudioOnly,
+                        ),
                     )
                 }
             }
@@ -184,16 +194,18 @@ fun SubFlowApp() {
                 // use the URI carried by the result, not lastVideoUri.
                 val doneUri = current.videoUri?.let(Uri::parse) ?: uri
                 GenerationHub.resultConsumed = true
-                screen = if (GenerationHub.lastAudioOnly) {
-                    AppScreen.Result(GenerationHub.lastVideoName, current.cues)
-                } else {
-                    AppScreen.Player(
-                        uri = doneUri,
-                        name = GenerationHub.lastVideoName,
-                        cues = current.cues,
-                        subtitleName = "AI 字幕",
-                    )
-                }
+                go(
+                    if (GenerationHub.lastAudioOnly) {
+                        AppScreen.Result(GenerationHub.lastVideoName, current.cues)
+                    } else {
+                        AppScreen.Player(
+                            uri = doneUri,
+                            name = GenerationHub.lastVideoName,
+                            cues = current.cues,
+                            subtitleName = "AI 字幕",
+                        )
+                    },
+                )
             }
             else -> Unit
         }
@@ -210,14 +222,14 @@ fun SubFlowApp() {
             screen is AppScreen.Picker,
     ) {
         when (screen) {
-            is AppScreen.Overlay -> screen = overlayBackTo
+            is AppScreen.Overlay -> go(overlayBackTo, forward = false)
             is AppScreen.Generate -> {
                 // Leaving the progress screen should not cancel the foreground job;
                 // it keeps running and can be reopened from the notification.
                 GenerationHub.onUserLeftRunningScreen()
-                screen = AppScreen.Home
+                go(AppScreen.Home, forward = false)
             }
-            else -> screen = AppScreen.Home
+            else -> go(AppScreen.Home, forward = false)
         }
     }
 
@@ -227,7 +239,7 @@ fun SubFlowApp() {
             // Going deeper slides in from the right; coming back slides in from
             // the left. Without this, switching screens looked like an instant
             // jump rather than a navigation.
-            val forward = targetState != AppScreen.Home
+            val forward = navForward
             val enter = tween<androidx.compose.ui.unit.IntOffset>(durationMillis = 260)
             val exit = tween<androidx.compose.ui.unit.IntOffset>(durationMillis = 240)
             if (forward) {
@@ -246,14 +258,14 @@ fun SubFlowApp() {
     ) { current ->
         when (current) {
         AppScreen.Home -> HomeScreen(
-            onPickVideo = { screen = AppScreen.Picker(PickMode.PLAY) },
-            onGenerate = { screen = AppScreen.Picker(PickMode.GENERATE) },
-            onOpenSettings = { screen = AppScreen.Settings },
+            onPickVideo = { go(AppScreen.Picker(PickMode.PLAY)) },
+            onGenerate = { go(AppScreen.Picker(PickMode.GENERATE)) },
+            onOpenSettings = { go(AppScreen.Settings) },
             onOpenOverlay = {
                 overlayBackTo = AppScreen.Home
-                screen = AppScreen.Overlay
+                go(AppScreen.Overlay)
             },
-            onCaptureAudio = { screen = AppScreen.Capture },
+            onCaptureAudio = { go(AppScreen.Capture) },
             language = language,
             onLanguageChange = { picked ->
                 language = picked
@@ -273,8 +285,10 @@ fun SubFlowApp() {
                 val runningUri = GenerationHub.lastVideoUri
                 if (runningUri != null) {
                     GenerationHub.onUserRequestedRunningScreen()
-                    screen = AppScreen.Generate(
-                        runningUri, GenerationHub.lastVideoName, GenerationHub.lastAudioOnly,
+                    go(
+                        AppScreen.Generate(
+                            runningUri, GenerationHub.lastVideoName, GenerationHub.lastAudioOnly,
+                        ),
                     )
                 }
             },
@@ -284,11 +298,13 @@ fun SubFlowApp() {
             recentProjects = recentProjects,
             onOpenProject = { project ->
                 val projectUri = Uri.parse(project.uri)
-                screen = AppScreen.Player(
-                    uri = projectUri,
-                    name = project.name,
-                    cues = project.cues,
-                    subtitleName = "已保存字幕",
+                go(
+                    AppScreen.Player(
+                        uri = projectUri,
+                        name = project.name,
+                        cues = project.cues,
+                        subtitleName = "已保存字幕",
+                    ),
                 )
             },
             onResumePending = {
@@ -310,7 +326,7 @@ fun SubFlowApp() {
                     )
                 }
                 pendingCheckpoint = null
-                screen = AppScreen.Generate(resumeUri, checkpoint.videoName, checkpoint.audioOnly)
+                go(AppScreen.Generate(resumeUri, checkpoint.videoName, checkpoint.audioOnly))
             },
             onDiscardPending = {
                 pendingCheckpoint?.let { checkpoint ->
@@ -326,24 +342,24 @@ fun SubFlowApp() {
             },
         )
         AppScreen.Settings -> SettingsScreen(
-            onBack = { screen = AppScreen.Home },
+            onBack = { go(AppScreen.Home, forward = false) },
             onOpenOverlay = {
                 overlayBackTo = AppScreen.Settings
-                screen = AppScreen.Overlay
+                go(AppScreen.Overlay)
             },
         )
-        AppScreen.Overlay -> OverlayScreen(onBack = { screen = overlayBackTo })
+        AppScreen.Overlay -> OverlayScreen(onBack = { go(overlayBackTo, forward = false) })
         AppScreen.Capture -> CaptureScreen(
-            onBack = { screen = AppScreen.Home },
-            onStopRequested = { screen = AppScreen.Home },
+            onBack = { go(AppScreen.Home, forward = false) },
+            onStopRequested = { go(AppScreen.Home, forward = false) },
         )
         is AppScreen.Picker -> MediaPickerScreen(
             title = if (current.mode == PickMode.PLAY) "选择视频" else "选择要生成字幕的视频",
-            onBack = { screen = AppScreen.Home },
+            onBack = { go(AppScreen.Home, forward = false) },
             onPick = { media ->
                 val name = media.name
                 if (current.mode == PickMode.PLAY) {
-                    screen = AppScreen.Player(media.uri, name)
+                    go(AppScreen.Player(media.uri, name))
                 } else {
                     val spec = com.subflow.app.data.ModelSelection.resolveFor(context, recognition.language)
                     if (com.subflow.app.data.ModelManager.isInstalled(context, spec)) {
@@ -353,11 +369,11 @@ fun SubFlowApp() {
                             )
                         }
                     }
-                    screen = AppScreen.Generate(media.uri, name, media.audioOnly)
+                    go(AppScreen.Generate(media.uri, name, media.audioOnly))
                 }
             },
             onSystemPicker = {
-                screen = AppScreen.Home
+                go(AppScreen.Home, forward = false)
                 if (current.mode == PickMode.PLAY) {
                     playPicker.launch("video/*")
                 } else {
@@ -372,7 +388,7 @@ fun SubFlowApp() {
             initialSubtitleName = current.subtitleName,
             onBack = {
                 recentProjects = SubtitleProjectStore.list(context)
-                screen = AppScreen.Home
+                go(AppScreen.Home, forward = false)
             },
         )
         is AppScreen.Generate -> GenerateScreen(
@@ -381,26 +397,32 @@ fun SubFlowApp() {
             audioOnly = current.audioOnly,
             onBack = {
                 GenerationHub.onUserLeftRunningScreen()
-                screen = AppScreen.Home
+                go(AppScreen.Home, forward = false)
             },
             onReady = { cues ->
                 GenerationHub.resultConsumed = true
-                screen = if (current.audioOnly) {
-                    AppScreen.Result(current.name, cues)
-                } else {
-                    AppScreen.Player(
-                        uri = current.uri,
-                        name = current.name,
-                        cues = cues,
-                        subtitleName = "AI 字幕",
-                    )
-                }
+                go(
+                    if (current.audioOnly) {
+                        AppScreen.Result(current.name, cues)
+                    } else {
+                        AppScreen.Player(
+                            uri = current.uri,
+                            name = current.name,
+                            cues = cues,
+                            subtitleName = "AI 字幕",
+                        )
+                    },
+                )
             },
         )
         is AppScreen.Result -> ResultScreen(
             title = current.name,
             cues = current.cues,
-            onBack = { screen = AppScreen.Home },
+            onBack = { go(AppScreen.Home, forward = false) },
+            onOpenOverlay = {
+                overlayBackTo = AppScreen.Home
+                go(AppScreen.Overlay)
+            },
         )
         }
     }

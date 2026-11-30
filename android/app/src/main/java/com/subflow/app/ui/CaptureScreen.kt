@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +62,8 @@ import com.subflow.app.data.LiveCaptionHub
 import com.subflow.app.data.ModelCatalog
 import com.subflow.app.data.ModelDownloader
 import com.subflow.app.data.ModelManager
+import com.subflow.app.data.RecognitionSettings
+import com.subflow.app.data.AsrLanguage
 import com.subflow.app.service.SystemAudioService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -81,6 +84,8 @@ fun CaptureScreen(
     val projectionManager = remember { context.getSystemService(MediaProjectionManager::class.java) }
     var status by remember { mutableStateOf<CaptureStatus>(CaptureHub.status.value) }
     var message by remember { mutableStateOf<String?>(null) }
+    val recognition = remember { RecognitionSettings(context) }
+    var language by remember { mutableStateOf(recognition.language) }
     val scope = rememberCoroutineScope()
     val streamingSpec = remember { ModelCatalog.STREAMING_ZIPFORMER_ZH }
     var streamingInstalled by remember { mutableStateOf(ModelManager.isInstalled(context, streamingSpec)) }
@@ -248,6 +253,33 @@ fun CaptureScreen(
             }
 
             Spacer(Modifier.height(12.dp))
+            Text("识别语言", style = MaterialTheme.typography.titleSmall, color = Color.White)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "录屏只按这里选的语言识别：中文视频请选「中文」或「自动」，选「日语」会把中文硬解成日文假名。",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF9AA1AE),
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    AsrLanguage.AUTO to "自动",
+                    AsrLanguage.ZH to "中文",
+                    AsrLanguage.JA to "日语",
+                    AsrLanguage.EN to "英语",
+                ).forEach { (value, label) ->
+                    FilterChip(
+                        selected = language == value,
+                        onClick = {
+                            language = value
+                            recognition.language = value
+                        },
+                        label = { Text(label) },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF17181C)),
                 shape = RoundedCornerShape(14.dp),
@@ -365,7 +397,13 @@ fun CaptureScreen(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "录完再识别，字幕时间轴从录制开始算，和外部播放器进度没有对应关系；要在外部视频上同步显示，用首页的「悬浮字幕」。",
+                "录制期间可以切到别的 App 或回桌面，只要那个 App 还在出声就会继续录；锁屏或国产 ROM 杀后台可能中断。",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF9AA1AE),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "录完再识别，时间轴从录制开始算；要盖在视频上看，用首页「悬浮字幕」选这个项目，再用「时间轴 ±」对齐。",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color(0xFF9AA1AE),
             )

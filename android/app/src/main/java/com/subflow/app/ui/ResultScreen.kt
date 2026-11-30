@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -37,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.subflow.app.data.RecognitionSettings
 import com.subflow.app.data.SrtWriter
 import com.subflow.app.data.SubtitleCue
 import com.subflow.app.data.SubtitleDisplayMode
@@ -52,15 +55,17 @@ fun ResultScreen(
     title: String,
     cues: List<SubtitleCue>,
     onBack: () -> Unit,
+    onOpenOverlay: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val recognition = remember { RecognitionSettings(context) }
     val scope = rememberCoroutineScope()
     val editKey = "result:" + title
     var editedCues by remember {
         mutableStateOf(SubtitleEditStore.editedFor(editKey, cues) ?: cues)
     }
     var showEditor by remember { mutableStateOf(false) }
-    var exportMode by remember { mutableStateOf(SubtitleDisplayMode.TRANSLATION) }
+    var displayMode by remember { mutableStateOf(SubtitleDisplayMode.TRANSLATION) }
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/x-subrip"),
     ) { uri ->
@@ -69,7 +74,7 @@ fun ResultScreen(
                 runCatching {
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { output ->
-                            SrtWriter.write(editedCues, output, exportMode)
+                            SrtWriter.write(editedCues, output, displayMode)
                         } ?: error("无法写入文件")
                     }
                 }.onSuccess {
@@ -114,24 +119,36 @@ fun ResultScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        title,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = onOpenOverlay,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                        ) { Text("用悬浮字幕播放", style = MaterialTheme.typography.labelMedium) }
+                    }
                     Button(onClick = {
-                        exportLauncher.launch(SrtWriter.suggestedName(title, exportMode))
+                        exportLauncher.launch(SrtWriter.suggestedName(title, displayMode))
                     }) {
                         Icon(Icons.Filled.SaveAlt, contentDescription = null)
                         Text("导出 SRT", modifier = Modifier.padding(start = 6.dp))
                     }
                 }
+                Text(
+                    "识别语言：" + recognition.language.displayName +
+                        "（在首页或录制页可切换）",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SubtitleDisplayMode.entries.forEach { mode ->
                         FilterChip(
-                            selected = exportMode == mode,
-                            onClick = { exportMode = mode },
+                            selected = displayMode == mode,
+                            onClick = { displayMode = mode },
                             label = {
                                 Text(
                                     when (mode) {
@@ -158,7 +175,10 @@ fun ResultScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFF8AB4FF),
                     )
-                    Text(cue.text, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        cue.displayText(displayMode),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
                 }
             }
           }
