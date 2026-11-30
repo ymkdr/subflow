@@ -115,6 +115,32 @@ class StreamingSessionCoreTest {
     }
 
     @Test
+    fun liveModelSelectionFollowsLanguage() {
+        assertEquals(ModelCatalog.STREAMING_ZIPFORMER_ZH, LiveModelSelection.specFor(AsrLanguage.ZH))
+        assertEquals(
+            ModelCatalog.STREAMING_ZIPFORMER_MULTILINGUAL,
+            LiveModelSelection.specFor(AsrLanguage.JA),
+        )
+        assertEquals(
+            ModelCatalog.STREAMING_ZIPFORMER_MULTILINGUAL,
+            LiveModelSelection.specFor(AsrLanguage.EN),
+        )
+        assertEquals(null, LiveModelSelection.specFor(AsrLanguage.AUTO))
+        assertEquals(null, LiveModelSelection.specFor(AsrLanguage.KO))
+    }
+
+    @Test
+    fun multilingualStreamingModelIsOptionalAndDownloadable() {
+        val spec = ModelCatalog.STREAMING_ZIPFORMER_MULTILINGUAL
+        assertEquals(5, spec.requiredFiles.size)
+        assertEquals("bpe.model", spec.bpeVocabFile)
+        assertEquals("bbpe", spec.modelingUnit)
+        assertEquals("zipformer2", spec.onlineModelType)
+        assertEquals("约 340 MB", spec.sizeLabel)
+        assertTrue(spec.sources.values.all { it.first().startsWith("https://hf-mirror.com/") })
+    }
+
+    @Test
     fun streamingModelIsCataloguedForDownload() {
         val spec = ModelCatalog.STREAMING_ZIPFORMER_ZH
         assertEquals(ModelFamily.STREAMING_ZIPFORMER, spec.family)

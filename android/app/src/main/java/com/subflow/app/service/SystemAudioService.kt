@@ -138,8 +138,9 @@ class SystemAudioService : Service() {
         // SF-402: live captions need the optional 25 MB streaming model.
         // Without it recording still works and the batch pipeline runs later.
         LiveCaptionHub.reset()
-        val streamingSpec = ModelCatalog.STREAMING_ZIPFORMER_ZH
-        if (ModelManager.isInstalled(this, streamingSpec)) {
+        val language = com.subflow.app.data.RecognitionSettings(this).language
+        val streamingSpec = com.subflow.app.data.LiveModelSelection.specFor(language)
+        if (streamingSpec != null && ModelManager.isInstalled(this, streamingSpec)) {
             val engine = runCatching { LiveCaptionEngine(this, streamingSpec) }.getOrNull()
             if (engine != null && engine.active) {
                 liveEngine = engine
@@ -149,6 +150,8 @@ class SystemAudioService : Service() {
                 engine?.close()
                 Log.w(TAG, "live caption engine unavailable")
             }
+        } else {
+            Log.i(TAG, "live captions off: language=" + language + " spec=" + streamingSpec?.id)
         }
 
         CaptureHub.publish(CaptureStatus.Recording(0L, 0f))

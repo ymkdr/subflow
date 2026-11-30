@@ -61,7 +61,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.subflow.app.data.CaptureHub
 import com.subflow.app.data.CaptureStatus
 import com.subflow.app.data.LiveCaptionHub
-import com.subflow.app.data.ModelCatalog
+import com.subflow.app.data.LiveModelSelection
 import com.subflow.app.data.ModelDownloader
 import com.subflow.app.data.ModelManager
 import com.subflow.app.data.RecognitionSettings
@@ -90,8 +90,10 @@ fun CaptureScreen(
     val recognition = remember { RecognitionSettings(context) }
     var language by remember { mutableStateOf(recognition.language) }
     val scope = rememberCoroutineScope()
-    val streamingSpec = remember { ModelCatalog.STREAMING_ZIPFORMER_ZH }
-    var streamingInstalled by remember { mutableStateOf(ModelManager.isInstalled(context, streamingSpec)) }
+    val liveSpec = remember(language) { LiveModelSelection.specFor(language) }
+    var streamingInstalled by remember(language) {
+        mutableStateOf(liveSpec != null && ModelManager.isInstalled(context, liveSpec))
+    }
     var downloading by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableStateOf(0f) }
     var liveOverlay by remember { mutableStateOf(false) }
@@ -107,7 +109,9 @@ fun CaptureScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                streamingInstalled = ModelManager.isInstalled(context, streamingSpec)
+                val currentSpec = LiveModelSelection.specFor(RecognitionSettings(context).language)
+                streamingInstalled =
+                    currentSpec != null && ModelManager.isInstalled(context, currentSpec)
                 overlayGranted = Settings.canDrawOverlays(context)
             }
         }
@@ -116,19 +120,20 @@ fun CaptureScreen(
     }
 
     fun downloadStreamingModel() {
+        val spec = liveSpec ?: return
         if (downloading) return
         downloading = true
         downloadProgress = 0f
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    ModelDownloader.install(context, streamingSpec) { progress ->
+                    ModelDownloader.install(context, spec) { progress ->
                         mainHandler.post { downloadProgress = progress }
                     }
                 }
             }
             downloading = false
-            streamingInstalled = ModelManager.isInstalled(context, streamingSpec)
+            streamingInstalled = ModelManager.isInstalled(context, spec)
             result.onSuccess { message = "实时字幕模型已安装" }
                 .onFailure { message = it.message ?: "下载失败，请检查网络" }
         }
@@ -141,7 +146,7 @@ fun CaptureScreen(
         if (result.resultCode == Activity.RESULT_OK && data != null) {
             runCatching { SystemAudioService.start(context, result.resultCode, data) }
                 .onFailure { message = it.message ?: "无法启动录制" }
-            if (liveOverlay && overlayGranted && streamingInstalled && language == AsrLanguage.ZH) {
+            if (liveOverlay && overlayGranted && streamingInstalled && liveSpec != null) {
                 runCatching { OverlaySubtitleService.startLive(context) }
                     .onFailure { message = "实时字幕启动失败：" + (it.message ?: "未知错误") }
             }
@@ -303,13 +308,17 @@ fun CaptureScreen(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            if (streamingInstalled) "已安装" else "未安装",
+                            when {
+                                liveSpec == null -> "不可用"
+                                streamingInstalled -> "已安装"
+                                else -> "未安装"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = if (streamingInstalled) Color(0xFF7BD88F) else Color(0xFFFFB4AB),
                         )
                     }
                     Spacer(Modifier.height(6.dp))
-                    val liveSupported = language == AsrLanguage.ZH
+                    val liveSupported = liveSpec != null
                     if (streamingInstalled && liveSupported) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(
@@ -330,16 +339,17 @@ fun CaptureScreen(
                                 color = Color(0xFFFFB4AB),
                             )
                         }
-                    } else if (streamingInstalled) {
-                        Text(
-                            "实时字幕目前只有中文流式模型：选「日语」时请关掉它，改用录完再识别。",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFFFB4AB),
-                        )
                     }
-                    if (!streamingInstalled) {
+                    if (liveSpec == null) {
                         Text(
-                            "装一个 25 MB 的流式模型，录制时就能边录边出字（目前先显示在本页）。不装也能录完再识别。",
+                            "实时字幕需要明确选择中文 / 日语 / 英语；「自动」模式不支持实时字幕。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF9AA1AE),
+                        )
+                    } else if (!streamingInstalled) {
+                        Text(
+                            "实时字幕需要按需下载 " + liveSpec.sizeLabel +
+                                " 的流式模型：不内置、不在安装时下载，只在你点下载时从国内镜像获取。",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFF9AA1AE),
                         )
@@ -354,7 +364,7 @@ fun CaptureScreen(
                             OutlinedButton(
                                 onClick = { downloadStreamingModel() },
                                 shape = RoundedCornerShape(10.dp),
-                            ) { Text("下载流式模型（约 25 MB）") }
+                            ) { Text("下载流式模型（" + liveSpec.sizeLabel + "）") }
                         }
                     } else if (recording != null) {
                         val finals = live.finals.takeLast(2)
