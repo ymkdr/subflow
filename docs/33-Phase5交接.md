@@ -5,9 +5,9 @@
 ## 1. 当前状态
 
 - 版本：`0.4.0-dev`（versionCode 6），debug 标准包装在 PKC110；
-- 最新提交：`264a891`（播放失败提示与数字标题修复）；
+- 最新提交：SF-501 本机基线（2026-11-30，测试 + 证据 + 文档）；更早为 `264a891`（播放失败提示与数字标题修复）；
 - JVM 测试：**144 个全绿**；lint 无 error；`tools/verify.ps1` 一条命令可复跑；
-- Phase 1/2/3 完成；**Phase 4 4/5 收口**（SF-405 转后续）；**Phase 5 已启动**（SF-505 门禁就绪）；轨道 B 未开始，但已决定做全量（Phase 5 之后）。
+- Phase 1/2/3 完成；**Phase 4 4/5 收口**（SF-405 转后续）；**Phase 5 进行中**：SF-505 门禁 + **SF-501 本机基线完成**（2026-11-30）；轨道 B 未开始，已决定做全量（Phase 5 之后）。
 
 ## 2. Phase 4 交付与遗留
 
@@ -47,11 +47,12 @@
 
 ## 4. Phase 5 下一步（建议顺序）
 
-1. **SF-501 本机基线**（只有 PKC110）：
-   - 30 分钟视频：生成耗时、PSS 峰值、电量/温度；
-   - 实时字幕 10 分钟：CPU、发热、掉帧、PSS；
-   - 结果写进 `docs/evidence/` + 04；多机型矩阵等有设备再做；
-2. **SF-502 性能/发热**：按基线定位热点（ASR、翻译、浮层刷新）；
+1. ~~**SF-501 本机基线**~~ ✅ 2026-11-30（只有 PKC110）：
+   - 30 分钟 1080p 视频：**209.2 s**（音轨 **150.9 s** + ASR **56.8 s**），351 条 cue，PSS 峰值 **512 MB**，CPU 最高 **73.8 °C**，SKIN 39.4 °C，热状态 1；USB 供电下净耗 14 mAh；
+   - 实时字幕 10 分钟：**0 丢块**；多语 340 MB 模型 CPU 60.7% / PSS 667→632 MB / 最高 64.3 °C；中文 25 MB 模型 CPU 27.2% / PSS 308 MB；浮层 janky <1%；
+   - 证据：`docs/evidence/sf501/SF-501-本机基线-2026-11-30.md`；多机型矩阵等有设备再做；
+   - **最大热点是音轨提取（72%），不是 ASR**；
+2. **SF-502 性能/发热**：先查 `AudioExtractor`（48 kHz→16 kHz 逐样本转换/重采样只到约 12× 实时），再看模型内存与温控；
 3. **SF-503 可访问性**：字号缩放、对比度、触控 ≥48dp；
 4. **SF-504 隐私/许可**：LGPL/第三方清单、隐私说明；
 5. **SF-506 发布**：标准包 + 离线包；推送 GitHub 需项目所有者确认；
@@ -64,6 +65,9 @@ powershell -File D:\字幕生成\tools\verify.ps1
 cd C:\subflow; .\gradlew.bat :app:assembleDebug
 # APK: C:\subflow\app\build\outputs\apk\debug\app-debug.apk
 # dist: D:\字幕生成\dist\当前版本\SubFlow-0.4.0-dev-latest.apk
+# SF-501 本机基线（不跑 connected 测试）：
+powershell -File D:\字幕生成\tools\sf501-baseline.ps1
+python D:\字幕生成\tools\sf501-chart.py
 ```
 
 ## 6. 约束
@@ -78,6 +82,7 @@ cd C:\subflow; .\gradlew.bat :app:assembleDebug
 
 ```text
 读 D:\字幕生成\docs\33-Phase5交接.md、08-新对话交接.md、22-进度看板.md、11-路线图.md、14-当前状态.md。
-Phase 4 已 4/5 收口，Phase 5 从 SF-501 本机基线（内存/发热/长视频）开始；
+Phase 4 已 4/5 收口，Phase 5 的 SF-501 本机基线已完成（见 docs/evidence/sf501）；
+下一步 SF-502：先查音轨提取（占 30 分钟任务 72%），再做性能/发热；
 SF-405 暂缓，AAR 已归档；轨道 B 仍排在 Phase 5 之后。
 ```
