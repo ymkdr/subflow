@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +66,7 @@ import com.subflow.app.data.ModelDownloader
 import com.subflow.app.data.ModelManager
 import com.subflow.app.data.RecognitionSettings
 import com.subflow.app.data.AsrLanguage
+import com.subflow.app.service.OverlaySubtitleService
 import com.subflow.app.service.SystemAudioService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -91,6 +94,8 @@ fun CaptureScreen(
     var streamingInstalled by remember { mutableStateOf(ModelManager.isInstalled(context, streamingSpec)) }
     var downloading by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableStateOf(0f) }
+    var liveOverlay by remember { mutableStateOf(false) }
+    var overlayGranted by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     val live by LiveCaptionHub.state.collectAsState()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
@@ -103,6 +108,7 @@ fun CaptureScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 streamingInstalled = ModelManager.isInstalled(context, streamingSpec)
+                overlayGranted = Settings.canDrawOverlays(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -135,6 +141,10 @@ fun CaptureScreen(
         if (result.resultCode == Activity.RESULT_OK && data != null) {
             runCatching { SystemAudioService.start(context, result.resultCode, data) }
                 .onFailure { message = it.message ?: "无法启动录制" }
+            if (liveOverlay && overlayGranted && streamingInstalled && language == AsrLanguage.ZH) {
+                runCatching { OverlaySubtitleService.startLive(context) }
+                    .onFailure { message = "实时字幕启动失败：" + (it.message ?: "未知错误") }
+            }
             message = "开始录制：切到视频 App 播放，停止后会自动生成字幕。"
         } else {
             message = "没有授权，无法采集系统声音。"
@@ -299,6 +309,34 @@ fun CaptureScreen(
                         )
                     }
                     Spacer(Modifier.height(6.dp))
+                    val liveSupported = language == AsrLanguage.ZH
+                    if (streamingInstalled && liveSupported) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = liveOverlay,
+                                onCheckedChange = { liveOverlay = it },
+                                enabled = recording == null,
+                            )
+                            Text(
+                                "同时悬浮显示实时字幕（盖在其他 App 上）",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFD7DCE6),
+                            )
+                        }
+                        if (!overlayGranted) {
+                            Text(
+                                "需要悬浮窗权限：到首页「悬浮字幕」页授权后再回来。",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFFFB4AB),
+                            )
+                        }
+                    } else if (streamingInstalled) {
+                        Text(
+                            "实时字幕目前只有中文流式模型：选「日语」时请关掉它，改用录完再识别。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFFB4AB),
+                        )
+                    }
                     if (!streamingInstalled) {
                         Text(
                             "装一个 25 MB 的流式模型，录制时就能边录边出字（目前先显示在本页）。不装也能录完再识别。",
@@ -365,6 +403,7 @@ fun CaptureScreen(
                 Button(
                     onClick = {
                         SystemAudioService.stop(context)
+                        if (liveOverlay) OverlaySubtitleService.stop(context)
                         onStopRequested()
                     },
                     modifier = Modifier.fillMaxWidth().height(52.dp),

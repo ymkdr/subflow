@@ -34,6 +34,8 @@ import com.subflow.app.MainActivity
 import com.subflow.app.data.OverlayClockState
 import com.subflow.app.data.OverlayConfig
 import com.subflow.app.data.OverlayHub
+import com.subflow.app.data.LiveCaption
+import com.subflow.app.data.LiveCaptionHub
 import com.subflow.app.data.OverlayPreferences
 import com.subflow.app.data.OverlayStatus
 import com.subflow.app.data.OverlaySync
@@ -62,6 +64,7 @@ class OverlaySubtitleService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val handler = Handler(Looper.getMainLooper())
     private var tickJob: Job? = null
+    private var liveJob: Job? = null
 
     private var windowManager: WindowManager? = null
     private var root: LinearLayout? = null
@@ -73,6 +76,7 @@ class OverlaySubtitleService : Service() {
     private var clock = OverlayClockState()
     private var lastText: String? = null
     private var showing = false
+    private var live = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -83,16 +87,20 @@ class OverlaySubtitleService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_DELAY -> {
-                if (showing) applyDelay(intent.getLongExtra(EXTRA_DELTA_MS, 0L))
+                if (showing && !live) applyDelay(intent.getLongExtra(EXTRA_DELTA_MS, 0L))
                 return START_STICKY
             }
             ACTION_SEEK -> {
-                if (showing) applySeek(intent.getLongExtra(EXTRA_DELTA_MS, 0L))
+                if (showing && !live) applySeek(intent.getLongExtra(EXTRA_DELTA_MS, 0L))
                 return START_STICKY
             }
             ACTION_TOGGLE -> {
-                if (showing) {
+                if (showing && !live) {
                     togglePlayback()
+                    return START_STICKY
+                }
+                if (showing && live) {
+                    Toast.makeText(this, "实时字幕不需要暂停", Toast.LENGTH_SHORT).show()
                     return START_STICKY
                 }
                 // The notification outlived the window (e.g. process restart).
@@ -101,6 +109,10 @@ class OverlaySubtitleService : Service() {
             }
             ACTION_START -> {
                 if (!startOrRefresh()) return START_NOT_STICKY
+                return START_STICKY
+            }
+            ACTION_START_LIVE -> {
+                if (!startLiveMode()) return START_NOT_STICKY
                 return START_STICKY
             }
             else -> {
@@ -135,6 +147,61 @@ class OverlaySubtitleService : Service() {
         return true
     }
 
+    /**
+     * SF-402 live mode: no subtitle project and no clock; the window mirrors
+     * LiveCaptionHub (partial + last final) while system audio is captured.
+     */
+    private fun startLiveMode(): Boolean {
+        if (!Settings.canDrawOverlays(this)) {
+            Log.w(TAG, "overlay permission missing for live captions")
+            startInForeground("需要授予“显示在其他应用上层”权限")
+            shutdown()
+            return false
+        }
+        config = OverlayPreferences(this).load().normalized()
+        live = true
+        if (showing) detachWindow()
+        startInForeground("实时字幕已开启")
+        if (!attachWindow()) return false
+        startLiveUpdates()
+        OverlayHub.publish(OverlayStatus.Showing("实时字幕", paused = false, delayMs = 0L))
+        Log.i(TAG, "live overlay shown")
+        return true
+    }
+
+    private fun startLiveUpdates() {
+        liveJob?.cancel()
+        liveJob = scope.launch {
+            LiveCaptionHub.state.collect { caption -> renderLive(caption) }
+        }
+    }
+
+    private fun renderLive(caption: LiveCaption) {
+        val view = subtitleView ?: return
+        val text = caption.partial.ifBlank { caption.finals.lastOrNull() }.orEmpty()
+        if (text == lastText) return
+        lastText = text
+        view.text = text
+        view.visibility = if (text.isBlank()) View.INVISIBLE else View.VISIBLE
+    }
+
+    private fun detachWindow() {
+        liveJob?.cancel()
+        liveJob = null
+        tickJob?.cancel()
+        tickJob = null
+        val view = root
+        val manager = windowManager
+        if (view != null && manager != null) {
+            runCatching { manager.removeView(view) }
+        }
+        root = null
+        subtitleView = null
+        params = null
+        showing = false
+        lastText = null
+    }
+
     private fun reloadProject(): Boolean {
         config = OverlayPreferences(this).load().normalized()
         if (config.projectUri.isBlank()) {
@@ -149,7 +216,7 @@ class OverlaySubtitleService : Service() {
 
     // ---------------------------------------------------------------- window
 
-    private fun showOverlay(): Boolean {
+    private fun attachWindow(): Boolean {
         val manager = getSystemService(WindowManager::class.java) ?: return false
         windowManager = manager
         buildViews()
@@ -175,6 +242,11 @@ class OverlaySubtitleService : Service() {
             return false
         }
         showing = true
+        return true
+    }
+
+    private fun showOverlay(): Boolean {
+        if (!attachWindow()) return false
         restartClock()
         startTicking()
         OverlayHub.publish(OverlayStatus.Showing(config.projectName, paused = false, delayMs = config.delayMs))
@@ -403,7 +475,8 @@ class OverlaySubtitleService : Service() {
                     } else {
                         // Keeps accessibility/lint happy: a tap is still a click.
                         view.performClick()
-                        togglePlayback()
+                        // Live captions have no clock to pause; only drag matters.
+                        if (!live) togglePlayback()
                     }
                     return true
                 }
@@ -488,16 +561,20 @@ class OverlaySubtitleService : Service() {
                 .putExtra(EXTRA_DELTA_MS, -500L),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        return Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("SubFlow · 悬浮字幕")
+        val builder = Notification.Builder(this, CHANNEL_ID)
+            .setContentTitle(if (live) "SubFlow · 实时字幕" else "SubFlow · 悬浮字幕")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, if (clock.playing) "暂停" else "继续", toggle).build())
-            .addAction(Notification.Action.Builder(null, "字幕早 0.5s", earlier).build())
-            .addAction(Notification.Action.Builder(null, "字幕晚 0.5s", later).build())
+        if (!live) {
+            builder
+                .addAction(Notification.Action.Builder(null, if (clock.playing) "暂停" else "继续", toggle).build())
+                .addAction(Notification.Action.Builder(null, "字幕早 0.5s", earlier).build())
+                .addAction(Notification.Action.Builder(null, "字幕晚 0.5s", later).build())
+        }
+        return builder
             .addAction(Notification.Action.Builder(null, "关闭", close).build())
             .build()
     }
@@ -518,6 +595,9 @@ class OverlaySubtitleService : Service() {
     private fun shutdown() {
         tickJob?.cancel()
         tickJob = null
+        liveJob?.cancel()
+        liveJob = null
+        live = false
         val view = root
         val manager = windowManager
         if (view != null && manager != null) {
@@ -535,6 +615,7 @@ class OverlaySubtitleService : Service() {
 
     override fun onDestroy() {
         tickJob?.cancel()
+        liveJob?.cancel()
         handler.removeCallbacksAndMessages(null)
         val view = root
         val manager = windowManager
@@ -554,6 +635,7 @@ class OverlaySubtitleService : Service() {
         private const val FRAME_MS = 80L
 
         const val ACTION_START = "com.subflow.app.OVERLAY_START"
+        const val ACTION_START_LIVE = "com.subflow.app.OVERLAY_START_LIVE"
         const val ACTION_STOP = "com.subflow.app.OVERLAY_STOP"
         const val ACTION_TOGGLE = "com.subflow.app.OVERLAY_TOGGLE"
         const val ACTION_DELAY = "com.subflow.app.OVERLAY_DELAY"
@@ -564,6 +646,13 @@ class OverlaySubtitleService : Service() {
             val intent = Intent(context, OverlaySubtitleService::class.java)
                 .setAction(ACTION_START)
             context.startForegroundService(intent)
+        }
+
+        /** SF-402: shows live captions from LiveCaptionHub, no project needed. */
+        fun startLive(context: Context) {
+            context.startForegroundService(
+                Intent(context, OverlaySubtitleService::class.java).setAction(ACTION_START_LIVE),
+            )
         }
 
         fun stop(context: Context) {
