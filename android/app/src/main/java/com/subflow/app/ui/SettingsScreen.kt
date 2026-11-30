@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,7 +57,11 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onOpenOverlay: () -> Unit = {}) {
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onOpenOverlay: () -> Unit = {},
+    onOpenModels: () -> Unit = {},
+) {
     val context = LocalContext.current
     val settings = remember { TranslationSettings(context) }
     val scope = rememberCoroutineScope()
@@ -126,6 +131,30 @@ fun SettingsScreen(onBack: () -> Unit, onOpenOverlay: () -> Unit = {}) {
                     Text("悬浮字幕", style = MaterialTheme.typography.bodyMedium)
                     Text(
                         "在其他 App 上层显示字幕（需要悬浮窗权限）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text("进入", style = MaterialTheme.typography.labelMedium, color = Color(0xFF8AB4FF))
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
+                    .clickable { onOpenModels() }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Filled.Storage,
+                    contentDescription = null,
+                    tint = Color(0xFF8AB4FF),
+                )
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text("模型管理", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "查看占用、按需下载、删除识别与实时字幕模型",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

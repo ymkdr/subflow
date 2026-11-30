@@ -57,6 +57,22 @@ object ModelManager {
         }
     }
 
+    /** Bytes actually on disk for [spec]; 0 when not installed. */
+    fun usedBytes(context: Context, spec: ModelSpec = ModelCatalog.default): Long {
+        val dir = modelDir(context, spec)
+        if (!dir.isDirectory) return 0L
+        return runCatching {
+            dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }.getOrDefault(0L)
+    }
+
+    /** Removes the whole model directory (including .part leftovers). */
+    fun delete(context: Context, spec: ModelSpec = ModelCatalog.default): Boolean {
+        val dir = modelDir(context, spec)
+        if (!dir.isDirectory) return false
+        return runCatching { dir.deleteRecursively() }.getOrDefault(false)
+    }
+
     fun installationHint(context: Context, spec: ModelSpec = ModelCatalog.default): String {
         val count = spec.requiredFiles.size
         val countLabel = if (count == 2) "两个文件" else count.toString() + " 个文件"
