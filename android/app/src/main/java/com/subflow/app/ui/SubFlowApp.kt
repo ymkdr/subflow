@@ -47,6 +47,7 @@ private sealed interface AppScreen {
     data class Generate(val uri: Uri, val name: String, val audioOnly: Boolean) : AppScreen
     data object Settings : AppScreen
     data object Overlay : AppScreen
+    data object Capture : AppScreen
     data class Picker(val mode: PickMode) : AppScreen
     data class Result(val name: String, val cues: List<SubtitleCue>) : AppScreen
 }
@@ -151,6 +152,11 @@ fun SubFlowApp() {
         if (resumed) {
             pendingCheckpoint = com.subflow.app.data.GenerationStore.list(context).firstOrNull()
             recentProjects = SubtitleProjectStore.list(context)
+            // Tapping the recording notification should land on the capture screen.
+            if (com.subflow.app.data.CaptureHub.openRequested) {
+                com.subflow.app.data.CaptureHub.openRequested = false
+                screen = AppScreen.Capture
+            }
         }
     }
     LaunchedEffect(generationStatus, resumed, autoOpenRunning) {
@@ -197,6 +203,7 @@ fun SubFlowApp() {
     BackHandler(
         enabled = screen is AppScreen.Settings ||
             screen is AppScreen.Overlay ||
+            screen is AppScreen.Capture ||
             screen is AppScreen.Generate ||
             screen is AppScreen.Result ||
             screen is AppScreen.Picker,
@@ -245,6 +252,7 @@ fun SubFlowApp() {
                 overlayBackTo = AppScreen.Home
                 screen = AppScreen.Overlay
             },
+            onCaptureAudio = { screen = AppScreen.Capture },
             language = language,
             onLanguageChange = { picked ->
                 language = picked
@@ -324,6 +332,10 @@ fun SubFlowApp() {
             },
         )
         AppScreen.Overlay -> OverlayScreen(onBack = { screen = overlayBackTo })
+        AppScreen.Capture -> CaptureScreen(
+            onBack = { screen = AppScreen.Home },
+            onStopRequested = { screen = AppScreen.Home },
+        )
         is AppScreen.Picker -> MediaPickerScreen(
             title = if (current.mode == PickMode.PLAY) "选择视频" else "选择要生成字幕的视频",
             onBack = { screen = AppScreen.Home },

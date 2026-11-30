@@ -82,6 +82,9 @@ class GenerationService : Service() {
         }
         val name = intent?.getStringExtra(EXTRA_NAME).orEmpty()
         val audioOnly = intent?.getBooleanExtra(EXTRA_AUDIO_ONLY, false) ?: false
+        // SF-401: capture already produced the 16 kHz WAV; skip extraction and
+        // the content-URI identity check (a file:// URI has no size metadata).
+        val wavPath = intent?.getStringExtra(EXTRA_WAV_PATH)
         skipTranslation = intent?.getBooleanExtra(EXTRA_SKIP_TRANSLATION, false) ?: false
         restart = intent?.getBooleanExtra(EXTRA_RESTART, false) ?: false
         if (uri == null) {
@@ -98,11 +101,11 @@ class GenerationService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification("准备中…", 0))
         acquireWakeLock()
         job?.cancel()
-        job = scope.launch { run(uri, name, audioOnly) }
+        job = scope.launch { run(uri, name, audioOnly, wavPath) }
         return START_NOT_STICKY
     }
 
-    private suspend fun run(uri: Uri, name: String, audioOnly: Boolean) {
+    private suspend fun run(uri: Uri, name: String, audioOnly: Boolean, wavPath: String? = null) {
         var engine: AsrEngine? = null
         var wav: File? = null
         try {
@@ -119,9 +122,18 @@ class GenerationService : Service() {
             // Resume only for the same video, same language, and with the
             // extracted audio still on disk.
             val key = uri.toString()
-            val target = GenerationStore.wavFile(applicationContext, key)
-            val identity = MediaIdentityReader.of(applicationContext, uri)
-            val existing = if (restart) null else GenerationStore.load(applicationContext, key, language)
+            val providedWav = wavPath?.let(::File)?.takeIf { it.isFile }
+            val target = providedWav ?: GenerationStore.wavFile(applicationContext, key)
+            val identity = if (providedWav != null) {
+                MediaIdentity(providedWav.length(), providedWav.lastModified())
+            } else {
+                MediaIdentityReader.of(applicationContext, uri)
+            }
+            val existing = if (restart || providedWav != null) {
+                null
+            } else {
+                GenerationStore.load(applicationContext, key, language)
+            }
             val resumable = existing != null &&
                 existing.vadMode == vadMode.name &&
                 File(existing.wavPath).isFile &&
@@ -143,7 +155,9 @@ class GenerationService : Service() {
                 publish("继续上次进度（已识别 " + resume.doneChunks + " 段）…", 0.28f)
             } else {
                 publish(if (audioOnly) "读取音频…" else "提取音轨…", 0.05f)
-                if (audioOnly && name.endsWith(".wav", ignoreCase = true)) {
+                if (providedWav != null) {
+                    // Already a 16 kHz mono WAV from the capture service.
+                } else if (audioOnly && name.endsWith(".wav", ignoreCase = true)) {
                     applicationContext.contentResolver.openInputStream(uri)?.use { input ->
                         target.outputStream().use { output -> input.copyTo(output) }
                     } ?: error("无法读取音频文件")
@@ -383,6 +397,7 @@ class GenerationService : Service() {
         const val EXTRA_AUDIO_ONLY = "audio_only"
         const val EXTRA_SKIP_TRANSLATION = "skip_translation"
         const val EXTRA_RESTART = "restart"
+        const val EXTRA_WAV_PATH = "wav_path"
 
         fun start(
             context: Context,
@@ -391,6 +406,7 @@ class GenerationService : Service() {
             audioOnly: Boolean,
             skipTranslation: Boolean = false,
             restart: Boolean = false,
+            wavPath: String? = null,
         ) {
             GenerationHub.onNewGenerationStarted()
             val intent = Intent(context, GenerationService::class.java).apply {
@@ -399,6 +415,7 @@ class GenerationService : Service() {
                 putExtra(EXTRA_AUDIO_ONLY, audioOnly)
                 putExtra(EXTRA_SKIP_TRANSLATION, skipTranslation)
                 putExtra(EXTRA_RESTART, restart)
+                wavPath?.let { putExtra(EXTRA_WAV_PATH, it) }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

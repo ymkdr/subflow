@@ -7,7 +7,7 @@
 - 版本：`0.4.0-dev`（versionCode 6），debug 标准包已装到 PKC110；
 - 最新代码：SF-403 提交（系统悬浮字幕）；
 - JVM 测试：132 个全绿；lint 无 error；
-- Phase 1/2/3 已完成；**Phase 4 进行中：SF-403 ✅，SF-401 下一步**；Phase 5 未开始；轨道 B 未开始。
+- Phase 1/2/3 已完成；**Phase 4 进行中：SF-403/401/404 ✅，SF-402 下一步**；Phase 5 未开始；轨道 B 未开始。
 
 ## 2. Phase 3 交付与已知限制
 
@@ -40,9 +40,13 @@
 1. **SF-403 悬浮窗 + 权限** ✅（2026-11-30）：可拖动字幕浮层，`SYSTEM_ALERT_WINDOW` + `specialUse` 前台服务，点字幕暂停/继续，通知栏暂停/关闭；位置按屏幕比例持久化；
    - 新增：`service/OverlaySubtitleService.kt`、`ui/OverlayScreen.kt`、`data/OverlayClock.kt`、`data/OverlayConfig.kt`、`data/OverlayHub.kt`；
    - 真机：桌面/哔哩哔哩上层显示、拖动、暂停/恢复、停止均验证；
-   - 不做：PiP（B08）、外部播放器进度读取（不可行）、延迟校准（SF-404）；
-2. **SF-401 系统音频/屏幕捕获**：MediaProjection + AudioPlaybackCapture；每次用户授权、FGS type mediaProjection、Android 14+ token 单次有效；不能捕获受保护音频/禁采 App；
-3. **SF-404 延迟/同步**：浮层相对系统播放的延迟校准，手动 ±；
+   - 不做：PiP（B08）、外部播放器进度读取（不可行）；
+
+2. **SF-401 系统音频/屏幕捕获** ✅（2026-11-30）：`SystemAudioService`（FGS `mediaProjection`，先 startForeground 再 getMediaProjection，注册 Callback，Android 14+ token 单次）+ `SystemAudioRecorder`（AudioPlaybackCapture → 48k 立体声 → 16k 单声道 WAV，5 s 回填头）+ `CaptureScreen`；
+   - `GenerationService` 新增 `wavPath`，跳过抽轨直接识别；
+   - 真机：哔哩哔哩 39.3 s → 8 段 / 10 条中文，翻译 0 失败；
+   - 已知：录完再识别，时间轴从录制起点算；受保护/通话/禁采 App 静音；每次录制都要重新授权；
+3. **SF-404 延迟/同步** ✅：悬浮字幕页「4 · 字幕同步」+ 通知栏「字幕早/晚 0.5s」，实时生效并写入 `OverlayConfig.delayMs`；
 4. **SF-402 流式 ASR**：现有 sherpa AAR 已有 OnlineRecognizer；SenseVoice 不支持流式，需下载 streaming-zipformer（24 MB 起）；
 5. **SF-405 FFmpeg 兜底**：冷门容器音轨提取；注意包体，优先按需。
 
@@ -55,6 +59,10 @@
 - `ui/OverlayScreen.kt`：悬浮字幕设置页（权限/项目/样式/位置）；
 - `data/OverlayClock.kt`：浮层计时 + 延迟查表（SF-404 扩展点）；
 - `data/OverlayConfig.kt`：悬浮窗设置持久化；
+- `service/SystemAudioService.kt`：SF-401 系统音频采集（FGS mediaProjection）；
+- `data/SystemAudioRecorder.kt`：AudioPlaybackCapture → 16 kHz WAV；
+- `ui/CaptureScreen.kt`：录制页（授权/时长/电平/停止）；
+- `data/CaptureHub.kt`：录制状态；
 - `data/AudioExtractor.kt`：音轨抽取、30 s 看门狗；
 - `data/GenerationHub.kt` / `GenerationStore.kt`：状态/断点；
 - `ui/PlayerScreen.kt`：Media3 播放/字幕浮层/编辑/导出；

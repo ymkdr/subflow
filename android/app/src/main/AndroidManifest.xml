@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- SF-401: AudioPlaybackCapture requires RECORD_AUDIO (no mic is used). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- SF-403: floating subtitles above OTHER apps. PiP (Track B B08) does NOT need this. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -45,6 +48,13 @@
             android:name=".service.GenerationService"
             android:exported="false"
             android:foregroundServiceType="mediaProcessing" />
+
+        <!-- SF-401: system-audio capture (MediaProjection). Must be a different
+             service than GenerationService because the FGS type differs. -->
+        <service
+            android:name=".service.SystemAudioService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
 
         <!-- SF-403 overlay: kept separate from the generation service on purpose. -->
         <service

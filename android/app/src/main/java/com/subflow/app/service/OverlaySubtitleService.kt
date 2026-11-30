@@ -82,6 +82,10 @@ class OverlaySubtitleService : Service() {
                 shutdown()
                 return START_NOT_STICKY
             }
+            ACTION_DELAY -> {
+                if (showing) applyDelay(intent.getLongExtra(EXTRA_DELTA_MS, 0L))
+                return START_STICKY
+            }
             ACTION_TOGGLE -> {
                 if (showing) {
                     togglePlayback()
@@ -297,6 +301,21 @@ class OverlaySubtitleService : Service() {
         )
     }
 
+    /** SF-404: nudges the cue offset while the overlay keeps running. */
+    private fun applyDelay(deltaMs: Long) {
+        if (deltaMs == 0L) return
+        config = config.copy(
+            delayMs = (config.delayMs + deltaMs).coerceIn(-30_000L, 30_000L),
+        )
+        OverlayPreferences(this).save(config)
+        lastText = null
+        publishStatus()
+        refreshNotification()
+        val seconds = kotlin.math.abs(config.delayMs) / 1000.0
+        val direction = if (config.delayMs >= 0) "提前 " else "延后 "
+        Toast.makeText(this, "字幕" + direction + seconds + " 秒", Toast.LENGTH_SHORT).show()
+    }
+
     private fun startTicking() {
         tickJob?.cancel()
         tickJob = scope.launch {
@@ -436,6 +455,20 @@ class OverlaySubtitleService : Service() {
             Intent(this, OverlaySubtitleService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val earlier = PendingIntent.getService(
+            this, 23,
+            Intent(this, OverlaySubtitleService::class.java)
+                .setAction(ACTION_DELAY)
+                .putExtra(EXTRA_DELTA_MS, 500L),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val later = PendingIntent.getService(
+            this, 24,
+            Intent(this, OverlaySubtitleService::class.java)
+                .setAction(ACTION_DELAY)
+                .putExtra(EXTRA_DELTA_MS, -500L),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         return Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("SubFlow · 悬浮字幕")
             .setContentText(text)
@@ -444,6 +477,8 @@ class OverlaySubtitleService : Service() {
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, if (clock.playing) "暂停" else "继续", toggle).build())
+            .addAction(Notification.Action.Builder(null, "字幕早 0.5s", earlier).build())
+            .addAction(Notification.Action.Builder(null, "字幕晚 0.5s", later).build())
             .addAction(Notification.Action.Builder(null, "关闭", close).build())
             .build()
     }
@@ -502,6 +537,8 @@ class OverlaySubtitleService : Service() {
         const val ACTION_START = "com.subflow.app.OVERLAY_START"
         const val ACTION_STOP = "com.subflow.app.OVERLAY_STOP"
         const val ACTION_TOGGLE = "com.subflow.app.OVERLAY_TOGGLE"
+        const val ACTION_DELAY = "com.subflow.app.OVERLAY_DELAY"
+        const val EXTRA_DELTA_MS = "delta_ms"
 
         fun start(context: Context) {
             val intent = Intent(context, OverlaySubtitleService::class.java)
@@ -511,6 +548,15 @@ class OverlaySubtitleService : Service() {
 
         fun stop(context: Context) {
             context.stopService(Intent(context, OverlaySubtitleService::class.java))
+        }
+
+        /** Applies a live offset change; no-op when the overlay is not showing. */
+        fun nudgeDelay(context: Context, deltaMs: Long) {
+            context.startService(
+                Intent(context, OverlaySubtitleService::class.java)
+                    .setAction(ACTION_DELAY)
+                    .putExtra(EXTRA_DELTA_MS, deltaMs),
+            )
         }
     }
 }

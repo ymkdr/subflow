@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
@@ -51,6 +52,7 @@ fun HomeScreen(
     onGenerate: () -> Unit,
     onOpenSettings: () -> Unit = {},
     onOpenOverlay: () -> Unit = {},
+    onCaptureAudio: () -> Unit = {},
     language: AsrLanguage = AsrLanguage.AUTO,
     onLanguageChange: (AsrLanguage) -> Unit = {},
     strongBackgroundAudio: Boolean = false,
@@ -310,6 +312,16 @@ fun HomeScreen(
         }
 
         Spacer(Modifier.height(14.dp))
+        OutlinedButton(
+            onClick = onCaptureAudio,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Icon(Icons.Filled.GraphicEq, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("录制其他 App 的声音（实验）", style = MaterialTheme.typography.bodyMedium)
+        }
+        Spacer(Modifier.height(10.dp))
         OutlinedButton(
             onClick = onOpenOverlay,
             modifier = Modifier.fillMaxWidth().height(48.dp),
