@@ -53,6 +53,7 @@ import com.subflow.app.data.ModelSelection
 import com.subflow.app.data.RecognitionSettings
 import com.subflow.app.data.SubtitleCue
 import com.subflow.app.data.SubtitleProjectStore
+import com.subflow.app.data.VadMode
 import com.subflow.app.service.GenerationService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -70,7 +71,9 @@ fun GenerateScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val language = remember { RecognitionSettings(context) }.language
+    val recognition = remember { RecognitionSettings(context) }
+    val language = recognition.language
+    val strongBackgroundAudio = recognition.vadMode == VadMode.STRONG_BGM
     val spec = ModelSelection.resolveFor(context, language)
 
     var modelMissing by remember { mutableStateOf(!ModelManager.isInstalled(context, spec)) }
@@ -186,6 +189,14 @@ fun GenerateScreen(
             verticalArrangement = Arrangement.Center,
         ) {
             Text(videoName, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+            if (strongBackgroundAudio && !useSaved) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "强背景音模式：适合稀疏人声；密集播报可能漏句，字幕时间可能不准。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFFFB74D),
+                )
+            }
             if (useSaved && savedProject != null) {
                 Spacer(Modifier.height(12.dp))
                 Text(
