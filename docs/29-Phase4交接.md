@@ -8,7 +8,7 @@
 - 最新代码：SF-403 提交（系统悬浮字幕）；
 - JVM 测试：144 个全绿；lint 无 error；仪器测试 StreamingSmokeTest / MultilingualStreamingSmokeTest 通过；
 - 质量门禁：`tools/verify.ps1`（SF-505），不跑 connected 测试；
-- Phase 1/2/3 已完成；**Phase 4 进行中：SF-403/401/404 ✅，SF-402 设计就绪待实现，SF-405 暂缓**；Phase 5 未开始；轨道 B 未开始。
+- Phase 1/2/3 已完成；**Phase 4 ✅ 4/5 收口（SF-403/401/404/402；SF-405 转后续）**；Phase 5 已启动（SF-505 门禁）；轨道 B 未开始。
 
 ## 2. Phase 3 交付与已知限制
 
