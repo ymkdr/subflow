@@ -6,8 +6,8 @@
 
 - 版本：`0.4.0-dev`（versionCode 6），debug 标准包已装到 PKC110；
 - 最新代码：SF-403 提交（系统悬浮字幕）；
-- JVM 测试：132 个全绿；lint 无 error；
-- Phase 1/2/3 已完成；**Phase 4 进行中：SF-403/401/404 ✅，SF-402 下一步**；Phase 5 未开始；轨道 B 未开始。
+- JVM 测试：133 个全绿；lint 无 error；
+- Phase 1/2/3 已完成；**Phase 4 进行中：SF-403/401/404 ✅，SF-402 设计就绪待实现，SF-405 暂缓**；Phase 5 未开始；轨道 B 未开始。
 
 ## 2. Phase 3 交付与已知限制
 
@@ -47,8 +47,8 @@
    - 真机：哔哩哔哩 39.3 s → 8 段 / 10 条中文，翻译 0 失败；
    - 已知：录完再识别，时间轴从录制起点算；受保护/通话/禁采 App 静音；每次录制都要重新授权；
 3. **SF-404 延迟/同步** ✅：悬浮字幕页「4 · 字幕同步」+ 通知栏「字幕早/晚 0.5s」，实时生效并写入 `OverlayConfig.delayMs`；
-4. **SF-402 流式 ASR**：现有 sherpa AAR 已有 OnlineRecognizer；SenseVoice 不支持流式，需下载 streaming-zipformer（24 MB 起）；
-5. **SF-405 FFmpeg 兜底**：冷门容器音轨提取；注意包体，优先按需。
+4. **SF-402 流式 ASR**（◐ 调研完成，代码未接入）：AAR 已带 OnlineRecognizer；SenseVoice 不支持流式，需 streaming-zipformer（24 MB 起）；实施清单见 `31-SF402流式ASR调研与计划.md`；
+5. **SF-405 FFmpeg 兜底**（◐ 评估后暂缓）：已加「手机不支持该音轨编码」的可行动提示 + 单测；FFmpeg 引入条件见 `32-SF405-FFmpeg评估与决定.md`。
 
 每项都要：build + test + lint + 真机 demo + 文档。
 

@@ -28,6 +28,10 @@ object UserError {
         if (throwable is AsrUnavailableException) {
             return throwable.message ?: "当前识别模型不可用，请重新选择语言或下载模型。"
         }
+        if (throwable is UnsupportedAudioFormatException) {
+            return "这个视频的音轨用了手机不支持的编码（常见于 AC-3 / DTS 的 MKV）。" +
+                "可以先换成 H.264 + AAC 的 MP4，或等 FFmpeg 兜底（SF-405）。"
+        }
 
         val raw = throwable.message.orEmpty()
         return when {

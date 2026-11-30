@@ -39,6 +39,15 @@ class UserErrorTest {
     }
 
     @Test
+    fun unsupportedAudioCodecHasActionableMessage() {
+        val message = UserError.messageFor(
+            UnsupportedAudioFormatException("系统没有 audio/ac3 的音轨解码器"),
+        )
+        assertTrue(message.contains("不支持的编码"))
+        assertTrue(message.contains("MP4"))
+    }
+
+    @Test
     fun unknownErrorKeepsOriginalText() {
         assertEquals("boom", UserError.messageFor(IllegalStateException("boom")))
     }
