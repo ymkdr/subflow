@@ -11,7 +11,19 @@ data class SavedSubtitleProject(
     val name: String,
     val cues: List<SubtitleCue>,
     val updatedAt: Long,
-)
+    /**
+     * "video" for a real video project, "capture" for subtitles produced from
+     * an SF-401 system-audio recording. Capture projects have no playable video
+     * URI, so the home screen filters them out while the overlay screen lists
+     * them (that is how a recording becomes a floating subtitle).
+     */
+    val kind: String = KIND_VIDEO,
+) {
+    companion object {
+        const val KIND_VIDEO = "video"
+        const val KIND_CAPTURE = "capture"
+    }
+}
 
 /**
  * Minimal SF-302 persistence: one JSON project per video URI.
@@ -25,12 +37,18 @@ object SubtitleProjectStore {
     private const val DIR = "subtitle_projects"
     private const val MAX_PROJECTS = 20
 
-    fun save(context: Context, uri: String, name: String, cues: List<SubtitleCue>) {
+    fun save(
+        context: Context,
+        uri: String,
+        name: String,
+        cues: List<SubtitleCue>,
+        kind: String = SavedSubtitleProject.KIND_VIDEO,
+    ) {
         if (cues.isEmpty()) return
         runCatching {
             val dir = File(context.filesDir, DIR).apply { mkdirs() }
             val file = File(dir, key(uri) + ".json")
-            file.writeText(encode(uri, name, cues, System.currentTimeMillis()))
+            file.writeText(encode(uri, name, cues, System.currentTimeMillis(), kind))
             prune(dir)
         }
     }
@@ -71,6 +89,7 @@ object SubtitleProjectStore {
         name: String,
         cues: List<SubtitleCue>,
         updatedAt: Long,
+        kind: String = SavedSubtitleProject.KIND_VIDEO,
     ): String {
         val array = JSONArray()
         for (cue in cues) {
@@ -86,6 +105,7 @@ object SubtitleProjectStore {
             .put("uri", uri)
             .put("name", name)
             .put("updatedAt", updatedAt)
+            .put("kind", kind)
             .put("cues", array)
             .toString()
     }
@@ -108,6 +128,7 @@ object SubtitleProjectStore {
             name = root.optString("name", "视频"),
             cues = cues,
             updatedAt = root.optLong("updatedAt", 0L),
+            kind = root.optString("kind", SavedSubtitleProject.KIND_VIDEO),
         )
     }
 }

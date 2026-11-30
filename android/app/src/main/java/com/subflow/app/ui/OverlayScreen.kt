@@ -437,7 +437,8 @@ private fun ProjectRow(
                 maxLines = 1,
             )
             Text(
-                project.cues.size.toString() + " 条字幕",
+                (if (project.kind == SavedSubtitleProject.KIND_CAPTURE) "系统音频 · " else "") +
+                    project.cues.size.toString() + " 条字幕",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color(0xFF9AA1AE),
             )

@@ -30,6 +30,8 @@ import com.subflow.app.data.GlossaryStore
 import com.subflow.app.data.ModelManager
 import com.subflow.app.data.ModelSelection
 import com.subflow.app.data.RecognitionSettings
+import com.subflow.app.data.SavedSubtitleProject
+import com.subflow.app.data.SubtitleProjectStore
 import com.subflow.app.data.TranslationClient
 import com.subflow.app.data.TranslationMerger
 import com.subflow.app.data.TranslationRequest
@@ -251,6 +253,19 @@ class GenerationService : Service() {
                 cues = TranslationMerger.merge(cues, translated)
             }
 
+            // SF-401 capture results are kept as "capture" subtitle projects so
+            // they can be shown over the same video via the SF-403 overlay.
+            if (providedWav != null) {
+                runCatching {
+                    SubtitleProjectStore.save(
+                        applicationContext,
+                        "capture:" + System.currentTimeMillis(),
+                        name.removeSuffix(".wav"),
+                        cues,
+                        kind = SavedSubtitleProject.KIND_CAPTURE,
+                    )
+                }
+            }
             GenerationStore.clear(applicationContext, key, language)
             runCatching { target.delete() }
             GenerationHub.publish(GenerationStatus.Done(cues, note, key))
