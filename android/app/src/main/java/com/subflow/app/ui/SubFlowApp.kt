@@ -146,6 +146,7 @@ fun SubFlowApp() {
     LaunchedEffect(resumed, generationStatus) {
         if (resumed) {
             pendingCheckpoint = com.subflow.app.data.GenerationStore.list(context).firstOrNull()
+            recentProjects = SubtitleProjectStore.list(context)
         }
     }
     LaunchedEffect(generationStatus, resumed, autoOpenRunning) {
