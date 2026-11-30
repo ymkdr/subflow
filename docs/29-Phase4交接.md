@@ -48,7 +48,7 @@
    - 已知：录完再识别，时间轴从录制起点算；受保护/通话/禁采 App 静音；每次录制都要重新授权；
    - 录制结果自动存为 `capture` 项目，可在 SF-403 悬浮字幕里选中后配合重播使用（首页不列这类项目）；
 3. **SF-404 延迟/同步** ✅：悬浮字幕页「4 · 字幕同步」+ 通知栏「字幕早/晚 0.5s」，实时生效并写入 `OverlayConfig.delayMs`；
-4. **SF-402 流式 ASR**（◐ 引擎与录制页预览已完成）：25 MB streaming-zipformer；`StreamingSessionCore` + `SherpaStreamingRecognizer` + `LiveCaptionEngine`；真机 5.6 s → 161 ms、首字 21 ms；`modelType` 必须 `zipformer`、`OnlineRecognizer` 的 AssetManager 必须 null；跨 App 浮层实时显示待做，见 `31`；
+4. **SF-402 流式 ASR**（✅ 中文：引擎 + 录制页预览 + 跨 App 实时浮层）：25 MB streaming-zipformer；`StreamingSessionCore` + `SherpaStreamingRecognizer` + `LiveCaptionEngine`；真机 5.6 s → 161 ms、首字 21 ms；`modelType` 必须 `zipformer`、`OnlineRecognizer` 的 AssetManager 必须 null；跨 App 浮层实时显示已完成（录制页勾选「同时悬浮显示实时字幕」，仅中文模型；日语需 324 MB 多语流式模型，见 `31`）；
 5. **SF-405 FFmpeg 兜底**（◐ 评估后暂缓）：已加「手机不支持该音轨编码」的可行动提示 + 单测；FFmpeg 引入条件见 `32-SF405-FFmpeg评估与决定.md`。
 
 每项都要：build + test + lint + 真机 demo + 文档。

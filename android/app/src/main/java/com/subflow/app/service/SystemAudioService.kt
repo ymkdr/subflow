@@ -25,6 +25,8 @@ import com.subflow.app.data.LiveCaptionEngine
 import com.subflow.app.data.LiveCaptionHub
 import com.subflow.app.data.ModelCatalog
 import com.subflow.app.data.ModelManager
+import com.subflow.app.data.OverlayHub
+import com.subflow.app.data.OverlayStatus
 import com.subflow.app.data.SystemAudioRecorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -186,6 +188,12 @@ class SystemAudioService : Service() {
         } ?: 0L
         runCatching { projection?.stop() }
         projection = null
+        // If the live overlay was started for this capture, close it with the
+        // recording (a project-based overlay stays untouched).
+        val overlay = OverlayHub.status.value
+        if (overlay is OverlayStatus.Showing && overlay.projectName == "实时字幕") {
+            runCatching { OverlaySubtitleService.stop(this) }
+        }
         CaptureHub.publish(CaptureStatus.Finishing)
         Log.i(TAG, "capture stopped ms=" + duration + " file=" + file?.absolutePath)
 
