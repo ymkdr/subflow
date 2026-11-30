@@ -6,7 +6,8 @@
 
 - 版本：`0.4.0-dev`（versionCode 6），debug 标准包已装到 PKC110；
 - 最新代码：SF-403 提交（系统悬浮字幕）；
-- JVM 测试：142 个全绿；lint 无 error；仪器测试 StreamingSmokeTest 通过；
+- JVM 测试：144 个全绿；lint 无 error；仪器测试 StreamingSmokeTest / MultilingualStreamingSmokeTest 通过；
+- 质量门禁：`tools/verify.ps1`（SF-505），不跑 connected 测试；
 - Phase 1/2/3 已完成；**Phase 4 进行中：SF-403/401/404 ✅，SF-402 设计就绪待实现，SF-405 暂缓**；Phase 5 未开始；轨道 B 未开始。
 
 ## 2. Phase 3 交付与已知限制
