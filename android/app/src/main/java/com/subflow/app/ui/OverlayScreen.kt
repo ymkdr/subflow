@@ -359,6 +359,31 @@ fun OverlayScreen(onBack: () -> Unit) {
                 }) { Text("归零") }
             }
 
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "时间轴（录屏生成的字幕对不上视频时用）：",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF9AA1AE),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                TextButton(
+                    onClick = { OverlaySubtitleService.seek(context, -60_000L) },
+                    enabled = showing != null,
+                ) { Text("−1 分") }
+                TextButton(
+                    onClick = { OverlaySubtitleService.seek(context, -10_000L) },
+                    enabled = showing != null,
+                ) { Text("−10 秒") }
+                TextButton(
+                    onClick = { OverlaySubtitleService.seek(context, 10_000L) },
+                    enabled = showing != null,
+                ) { Text("+10 秒") }
+                TextButton(
+                    onClick = { OverlaySubtitleService.seek(context, 60_000L) },
+                    enabled = showing != null,
+                ) { Text("+1 分") }
+            }
+
             Spacer(Modifier.height(12.dp))
             Button(
                 onClick = { startOverlay() },

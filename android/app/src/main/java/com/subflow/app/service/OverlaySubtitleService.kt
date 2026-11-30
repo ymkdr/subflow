@@ -86,6 +86,10 @@ class OverlaySubtitleService : Service() {
                 if (showing) applyDelay(intent.getLongExtra(EXTRA_DELTA_MS, 0L))
                 return START_STICKY
             }
+            ACTION_SEEK -> {
+                if (showing) applySeek(intent.getLongExtra(EXTRA_DELTA_MS, 0L))
+                return START_STICKY
+            }
             ACTION_TOGGLE -> {
                 if (showing) {
                     togglePlayback()
@@ -316,6 +320,21 @@ class OverlaySubtitleService : Service() {
         Toast.makeText(this, "字幕" + direction + seconds + " 秒", Toast.LENGTH_SHORT).show()
     }
 
+    /** SF-404: moves the overlay clock so recorded subtitles can be aligned. */
+    private fun applySeek(deltaMs: Long) {
+        if (deltaMs == 0L) return
+        val now = SystemClock.elapsedRealtime()
+        clock = clock.seekTo(clock.positionAt(now) + deltaMs, now)
+        lastText = null
+        publishStatus()
+        val seconds = deltaMs / 1000L
+        Toast.makeText(
+            this,
+            (if (seconds >= 0) "字幕前进 " else "字幕后退 ") + kotlin.math.abs(seconds) + " 秒",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
     private fun startTicking() {
         tickJob?.cancel()
         tickJob = scope.launch {
@@ -538,6 +557,7 @@ class OverlaySubtitleService : Service() {
         const val ACTION_STOP = "com.subflow.app.OVERLAY_STOP"
         const val ACTION_TOGGLE = "com.subflow.app.OVERLAY_TOGGLE"
         const val ACTION_DELAY = "com.subflow.app.OVERLAY_DELAY"
+        const val ACTION_SEEK = "com.subflow.app.OVERLAY_SEEK"
         const val EXTRA_DELTA_MS = "delta_ms"
 
         fun start(context: Context) {
@@ -548,6 +568,15 @@ class OverlaySubtitleService : Service() {
 
         fun stop(context: Context) {
             context.stopService(Intent(context, OverlaySubtitleService::class.java))
+        }
+
+        /** Moves the overlay timeline; no-op when the overlay is not showing. */
+        fun seek(context: Context, deltaMs: Long) {
+            context.startService(
+                Intent(context, OverlaySubtitleService::class.java)
+                    .setAction(ACTION_SEEK)
+                    .putExtra(EXTRA_DELTA_MS, deltaMs),
+            )
         }
 
         /** Applies a live offset change; no-op when the overlay is not showing. */
