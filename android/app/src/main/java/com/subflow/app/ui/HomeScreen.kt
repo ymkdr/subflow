@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -49,6 +50,7 @@ fun HomeScreen(
     onPickVideo: () -> Unit,
     onGenerate: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenOverlay: () -> Unit = {},
     language: AsrLanguage = AsrLanguage.AUTO,
     onLanguageChange: (AsrLanguage) -> Unit = {},
     strongBackgroundAudio: Boolean = false,
@@ -305,6 +307,17 @@ fun HomeScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = Color(0xFF8AB4FF),
             )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        OutlinedButton(
+            onClick = onOpenOverlay,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Icon(Icons.Filled.Layers, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("悬浮字幕：看其他 App 的视频", style = MaterialTheme.typography.bodyMedium)
         }
 
         Spacer(Modifier.height(32.dp))
