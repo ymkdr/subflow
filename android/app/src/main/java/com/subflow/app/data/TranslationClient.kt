@@ -1,12 +1,18 @@
 package com.subflow.app.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicInteger
 
 data class HttpResponse(val code: Int, val body: String)
 
@@ -42,6 +48,8 @@ data class TranslationRequest(
     val targetLanguage: String = "简体中文",
     val maxLinesPerBatch: Int = 15,
     val maxCharsPerBatch: Int = 1200,
+    /** How many batches may be in flight at once. The model/prompt are unchanged. */
+    val maxConcurrency: Int = 3,
     /** Manual overrides; normally empty. */
     val glossary: List<GlossaryTerm> = emptyList(),
     /** Let the client extract proper nouns and pin their Chinese names. */
@@ -111,6 +119,7 @@ class TranslationClient(
         }
 
         val keys = uniqueTexts.keys.toList()
+        val pending = ArrayList<PendingBatch>()
         var cursor = 0
         while (cursor < keys.size) {
             val batch = ArrayList<String>()
@@ -125,24 +134,62 @@ class TranslationClient(
 
             val firstIndex = uniqueTexts[batch.first()]?.minOrNull() ?: 0
             val lastIndex = uniqueTexts[batch.last()]?.maxOrNull() ?: firstIndex
-            val contextBefore = texts.getOrNull(firstIndex - 1)
-            val contextAfter = texts.getOrNull(lastIndex + 1)
-            val parsed = requestWithRetry(
-                batch, effectiveRequest, contextBefore, contextAfter,
+            pending += PendingBatch(
+                lines = batch,
+                contextBefore = texts.getOrNull(firstIndex - 1),
+                contextAfter = texts.getOrNull(lastIndex + 1),
             )
+        }
+
+        fun applyBatch(batch: PendingBatch, parsed: BatchResult?) {
             if (parsed == null) {
                 // Keep the source text for these lines; the rest still proceeds.
                 failed++
             } else {
                 if (parsed.tokens > 0) tokens += parsed.tokens
-                for ((offset, line) in batch.withIndex()) {
+                for ((offset, line) in batch.lines.withIndex()) {
                     val translated = parsed.translations[offset]?.trim().orEmpty()
                     if (translated.isEmpty()) continue
                     cache[line] = translated
                     uniqueTexts[line]?.forEach { index -> output[index] = translated }
                 }
             }
-            done += batch.sumOf { uniqueTexts[it]?.size ?: 0 }
+            done += batch.lines.sumOf { uniqueTexts[it]?.size ?: 0 }
+        }
+
+        val concurrency = request.maxConcurrency.coerceIn(1, 8)
+        if (concurrency == 1) {
+            // Single-flight keeps request order deterministic (tests, debugging,
+            // and providers that dislike parallel calls).
+            for (batch in pending) {
+                val parsed = requestWithRetry(
+                    batch.lines, effectiveRequest, batch.contextBefore, batch.contextAfter,
+                )
+                applyBatch(batch, parsed)
+                onProgress(done, texts.size)
+            }
+        } else {
+            // Batches are independent, so a few can be in flight at once instead
+            // of paying the full round-trip 20 times in a row. The model, prompt
+            // and batch size are unchanged; only the wall-clock overlap changes.
+            // Results are applied in the original order, so cue order is preserved.
+            val gate = Semaphore(concurrency)
+            val doneCounter = AtomicInteger(0)
+            val results = coroutineScope {
+                pending.map { batch ->
+                    async {
+                        gate.withPermit {
+                            val parsed = requestWithRetry(
+                                batch.lines, effectiveRequest, batch.contextBefore, batch.contextAfter,
+                            )
+                            val applied = batch.lines.sumOf { uniqueTexts[it]?.size ?: 0 }
+                            onProgress(doneCounter.addAndGet(applied), texts.size)
+                            parsed
+                        }
+                    }
+                }.awaitAll()
+            }
+            for ((batch, parsed) in pending.zip(results)) applyBatch(batch, parsed)
             onProgress(done, texts.size)
         }
 
@@ -195,6 +242,12 @@ class TranslationClient(
         return AutoGlossary.parseTerms(content)
     }
 
+    private data class PendingBatch(
+        val lines: List<String>,
+        val contextBefore: String?,
+        val contextAfter: String?,
+    )
+
     private data class BatchResult(val translations: List<String?>, val tokens: Int)
 
     private fun requestWithRetry(
@@ -209,7 +262,12 @@ class TranslationClient(
                 return requestOnce(lines, request, contextBefore, contextAfter)
             } catch (t: Throwable) {
                 lastError = t
-                if (attempt < maxRetries) Thread.sleep(600L * (attempt + 1))
+                if (attempt < maxRetries) {
+                    // 429 means "too many concurrent requests"; back off harder
+                    // than a transient network error.
+                    val rateLimited = t.message.orEmpty().contains("429")
+                    Thread.sleep((if (rateLimited) 2_000L else 600L) * (attempt + 1))
+                }
             }
         }
         if (lastError != null) {
