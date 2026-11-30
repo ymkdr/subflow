@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
 
 class TranslationClientTest {
 
@@ -34,12 +35,17 @@ class TranslationClientTest {
         return JSONObject().put("translations", array).toString()
     }
 
-    private fun request(maxLines: Int = 15, maxChars: Int = 1200) = TranslationRequest(
+    private fun request(
+        maxLines: Int = 15,
+        maxChars: Int = 1200,
+        maxConcurrency: Int = 1,
+    ) = TranslationRequest(
         baseUrl = "https://api.example.com/v1",
         model = "test-model",
         apiKey = "sk-test",
         maxLinesPerBatch = maxLines,
         maxCharsPerBatch = maxChars,
+        maxConcurrency = maxConcurrency,
     )
 
     @Test
@@ -147,6 +153,39 @@ class TranslationClientTest {
         assertEquals(2, bodies.size)
         assertTrue("glossary not pinned in batch", bodies[1].contains("リリー → 莉莉"))
         assertTrue(bodies[1].contains("クベラ → 库贝拉"))
+    }
+
+    @Test
+    fun runsBatchesConcurrentlyButKeepsOrder() = runTest {
+        val active = AtomicInteger(0)
+        val peak = AtomicInteger(0)
+        val transport = object : HttpTransport {
+            override fun post(url: String, headers: Map<String, String>, body: String): HttpResponse {
+                val now = active.incrementAndGet()
+                peak.updateAndGet { maxOf(it, now) }
+                try {
+                    Thread.sleep(120)
+                    val user = JSONObject(body)
+                        .getJSONArray("messages")
+                        .getJSONObject(1)
+                        .getString("content")
+                    val lines = Regex("\"id\":\\d+").findAll(user).count()
+                    return reply(translations(lines))
+                } finally {
+                    active.decrementAndGet()
+                }
+            }
+        }
+        val client = TranslationClient(transport, maxRetries = 0)
+        val result = client.translate(
+            (1..15).map { "line" + it },
+            request(maxLines = 5, maxConcurrency = 3),
+        )
+
+        assertEquals(15, result.translations.size)
+        assertEquals(0, result.failedBatches)
+        assertEquals("译0", result.translations[0])
+        assertTrue("batches did not overlap: peak=" + peak.get(), peak.get() >= 2)
     }
 
     @Test
