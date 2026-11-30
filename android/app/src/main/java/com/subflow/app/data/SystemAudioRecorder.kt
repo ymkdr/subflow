@@ -44,6 +44,10 @@ class SystemAudioRecorder(
     var level: Float = 0f
         private set
 
+    /** Optional SF-402 hook: receives the 16 kHz mono buffer as it is written. */
+    @Volatile
+    var onSamples: ((FloatArray) -> Unit)? = null
+
     @Volatile
     private var frames16k: Long = 0L
 
@@ -133,6 +137,7 @@ class SystemAudioRecorder(
             if (resampled.isNotEmpty()) {
                 writer.write(resampled)
                 frames16k += resampled.size
+                onSamples?.invoke(resampled)
             }
             val now = SystemClock.elapsedRealtime()
             if (now - lastFlushAt >= FLUSH_INTERVAL_MS) {

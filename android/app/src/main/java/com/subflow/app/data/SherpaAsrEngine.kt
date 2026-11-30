@@ -57,6 +57,10 @@ class SherpaAsrEngine(
             ModelFamily.WHISPER -> throw AsrUnavailableException(
                 spec.displayName + " 引擎尚未接入，计划在 D5 按需实现。",
             )
+
+            ModelFamily.STREAMING_ZIPFORMER -> throw AsrUnavailableException(
+                spec.displayName + " 只用于实时字幕，不支持批量生成。",
+            )
         }
 
         val config = OfflineRecognizerConfig(
