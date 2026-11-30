@@ -1,0 +1,89 @@
+# Phase 4 交接（2026-11-30）
+
+> 新对话先读这份，再读 11/14/22。Phase 3 已关闭，下一步 Phase 4。
+
+## 1. 当前状态
+
+- 版本：`0.4.0-dev`（versionCode 6），debug 标准包已装到 PKC110；
+- 最新代码：`24f9d32` 之后还有“最近字幕加载修复”和一个看板修正，提交在本文件生成时补；
+- JVM 测试：116 个全绿；lint 无 error；
+- Phase 1/2/3 已完成；Phase 4/5 未开始；轨道 B 未开始。
+
+## 2. Phase 3 交付与已知限制
+
+已完成：
+
+- SF-301 英文标点/断句；
+- SF-302 编辑器：播放器/结果页改时间、文字、合并、按播放头拆分；字幕项目按 URI 持久化，首页「最近字幕」跨重启打开；
+- SF-303 内置自动术语：自动候选 + 一次模型调用提取译名 + 注入翻译；可开关；
+- SF-304 翻译：邻句上下文、口语化、称呼一致、长度约束；
+- SF-305 黄金语料：`tools/golden/run_jsut10.py`，10 条 JSUT，CER 3.1%；
+- SF-306 导出：原文/译文/双语；
+- SF-308 强背景音提示。
+
+已知限制（不阻塞 Phase 4）：
+
+- SF-303 ASR 侧专名替换未做；自动术语只影响译文；
+- SF-307 密集游戏播报 Silero 会漏句；强背景音只适合稀疏人声；
+- SF-304 没有真实 Key 的主观 A/B；
+- 项目只按 URI 匹配，移动/隐私相册/压缩包后的指纹重连在轨道 B B48；
+- **没有后台播放/锁屏控制**，只有前台播放；Track B B04 已登记，建议优先。
+
+## 3. Phase 4 任务
+
+路线图：SF-401–405。建议顺序：
+
+1. **SF-403 悬浮窗 + 权限**：先做可拖动的字幕浮层（SYSTEM_ALERT_WINDOW + 前台服务），这是“看外部视频”的核心；
+2. **SF-401 系统音频/屏幕捕获**：MediaProjection，Android 10+ 音频捕获；需要每次用户授权、FGS type mediaProjection；不能捕获受保护音频；
+3. **SF-404 延迟/同步**：浮层相对系统播放的延迟校准，手动 ±；
+4. **SF-402 流式 ASR**：把当前分段识别改成低延迟流式；先确认现有 sherpa 模型/接口是否支持 streaming，必要时换模型；
+5. **SF-405 FFmpeg 兜底**：冷门容器音轨提取；注意包体，优先按需。
+
+每项都要：build + test + lint + 真机 demo + 文档。
+
+## 4. 关键代码位置
+
+- `android/app/src/main/java/com/subflow/app/service/GenerationService.kt`：前台服务/通知/阶段；
+- `data/AudioExtractor.kt`：音轨抽取、30 s 看门狗；
+- `data/GenerationHub.kt` / `GenerationStore.kt`：状态/断点；
+- `ui/PlayerScreen.kt`：Media3 播放/字幕浮层/编辑/导出；
+- `ui/GenerateScreen.kt`：生成进度/取消/已保存项目选择；
+- `data/TranslationClient.kt`：翻译/术语/上下文；
+- `data/SubtitleProjectStore.kt`：字幕项目持久化（URI 级）；
+- `tools/golden/run_jsut10.py`：黄金语料回归。
+
+## 5. 构建/设备
+
+```powershell
+cd C:\subflow
+.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+# APK: C:\subflow\app\build\outputs\apk\debug\app-debug.apk
+# dist: D:\字幕生成\dist\当前版本\SubFlow-0.4.0-dev-latest.apk
+# adb: C:\Users\<user>\AppData\Local\Android\Sdk\platform-tools\adb.exe
+```
+
+- `C:\subflow` 是指向 `D:\字幕生成\android` 的 junction，不要往 C: 写数据；
+- 设备 PKC110，序列号 `<device-serial>`；
+- 模型：`D:\字幕生成\.tmp-models\sensevoice`；Silero：`.tmp-spike\silero_vad.onnx`；
+- Python：`C:\Users\<user>\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe`。
+
+## 6. 约束
+
+- 不写“准确率达标”；in-domain 仍无日文参考；
+- 任何 Key 不进代码/APK/文档；
+- 推送需项目所有者确认；
+- 每轮更新 11/14/22/04/08；
+- dist 每次出包更新当前版本，旧包归档。
+
+## 7. 轨道 B 优先项（Phase 5 之后）
+
+1. **B04 后台播放 + 通知/锁屏控制**（用户 2026-11-30 明确提到）；
+2. B48–B50/B30 媒体库核心：指纹、项目列表、收藏、多播放列表、历史；
+3. B31–B47 播放器 UI/视觉。
+
+## 8. 需要项目所有者手动
+
+- 用真实 Key 翻一条 1–3 分钟视频，确认语气/称呼；
+- 试三种导出模式；
+- 杀 App 后从「最近字幕」打开，确认字幕/编辑还在；
+- 后台播放目前没有，不要按“锁屏继续播放”验收。
