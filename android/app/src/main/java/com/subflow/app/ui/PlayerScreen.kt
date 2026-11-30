@@ -149,7 +149,20 @@ fun PlayerScreen(
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                playbackError = "当前设备无法解码该视频（" + error.errorCodeName + "）。"
+                playbackError = when (error.errorCode) {
+                    PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
+                    PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+                    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+                    -> "打不开这个文件：可能没有读取权限，或文件已被移动/删除。" +
+                        "请回首页用「选择本地视频」重新选一次。"
+
+                    PlaybackException.ERROR_CODE_DECODING_FAILED,
+                    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+                    -> "这台设备没有这个视频的解码器（" + error.errorCodeName + "）。" +
+                        "可以换一个 H.264/AAC 的 MP4 再试。"
+
+                    else -> "播放失败（" + error.errorCodeName + "）。可以换一个常见编码的 MP4 再试。"
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -280,7 +293,7 @@ fun PlayerScreen(
         val error = playbackError
         if (error != null) {
             Text(
-                text = "播放失败：" + error + "\n可以换一个编码更常见的 MP4（H.264/AAC）再试。",
+                text = "播放失败：" + error,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .padding(horizontal = 28.dp)

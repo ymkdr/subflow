@@ -23,7 +23,11 @@ object SubtitleRepository {
                     if (index >= 0) return cursor.getString(index)
                 }
             }
-        return uri.lastPathSegment
+        // A MediaStore URI without read permission falls back to a numeric id;
+        // showing "1000003382" as the video title is worse than a generic label.
+        val segment = uri.lastPathSegment
+        if (segment.isNullOrBlank() || segment.all { it.isDigit() }) return null
+        return segment
     }
 
     fun load(context: Context, uri: Uri): Result<LoadedSubtitle> = runCatching {
