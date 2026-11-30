@@ -1,12 +1,12 @@
 package com.subflow.app.ui
 
 import android.content.Intent
-import android.view.View
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -21,6 +22,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subtitles
@@ -49,6 +54,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,7 +67,6 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import androidx.media3.ui.R as Media3R
 import com.subflow.app.data.LoadedSubtitle
 import com.subflow.app.data.PlayerPreferences
 import com.subflow.app.data.SubtitleCue
@@ -117,6 +122,9 @@ fun PlayerScreen(
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var seekPreview by remember { mutableStateOf<Long?>(null) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var interactionAt by remember { mutableLongStateOf(0L) }
+    var isPlaying by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
     var showTranslate by remember { mutableStateOf(false) }
@@ -166,12 +174,19 @@ fun PlayerScreen(
         while (true) {
             positionMs = exoPlayer.currentPosition
             durationMs = exoPlayer.duration.coerceAtLeast(0L)
+            isPlaying = exoPlayer.isPlaying
             delay(80)
         }
     }
 
     LaunchedEffect(style) {
         preferences.save(style)
+    }
+
+    LaunchedEffect(controlsVisible, isPlaying, interactionAt) {
+        if (!controlsVisible || !isPlaying) return@LaunchedEffect
+        delay(3_500)
+        controlsVisible = false
     }
 
     BackHandler {
@@ -239,19 +254,10 @@ fun PlayerScreen(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     player = exoPlayer
-                    useController = true
-                    // A single-item playlist makes Media3's prev/next look like
-                    // episode buttons; hide them instead of misleading the user.
-                    setShowPreviousButton(false)
-                    setShowNextButton(false)
-                    controllerShowTimeoutMs = 3_500
+                    useController = false
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    // The custom seek bar below replaces Media3's tiny time bar.
-                    findViewById<View>(Media3R.id.exo_progress)?.visibility = View.GONE
-                    findViewById<View>(Media3R.id.exo_position)?.visibility = View.GONE
-                    findViewById<View>(Media3R.id.exo_duration)?.visibility = View.GONE
                 }
             },
             update = { it.player = exoPlayer },
@@ -300,6 +306,19 @@ fun PlayerScreen(
             )
         }
 
+        // Tap anywhere to show/hide the control cluster (Bilibili-style).
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures {
+                        controlsVisible = !controlsVisible
+                        if (controlsVisible) interactionAt++
+                    }
+                },
+        )
+
+        if (controlsVisible) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -365,37 +384,98 @@ fun PlayerScreen(
                 Icon(Icons.Filled.Settings, contentDescription = "字幕设置", tint = Color.White)
             }
         }
+        }
 
         if (durationMs > 0L) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f)),
-                        ),
-                    )
-                    .navigationBarsPadding()
-                    .padding(horizontal = 18.dp)
-                    .padding(bottom = 80.dp),
-            ) {
-                val shown = (seekPreview ?: positionMs).coerceIn(0L, durationMs)
-                Slider(
-                    value = shown.toFloat(),
-                    onValueChange = { seekPreview = it.toLong() },
-                    onValueChangeFinished = {
-                        seekPreview?.let { exoPlayer.seekTo(it) }
-                        seekPreview = null
-                    },
-                    valueRange = 0f..durationMs.toFloat(),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+            if (controlsVisible) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)),
+                            ),
+                        )
+                        .navigationBarsPadding()
+                        .padding(horizontal = 18.dp)
+                        .padding(bottom = 10.dp),
                 ) {
-                    Text(formatPlayerTime(shown), color = Color(0xFFD7DCE6), style = MaterialTheme.typography.labelSmall)
-                    Text(formatPlayerTime(durationMs), color = Color(0xFFD7DCE6), style = MaterialTheme.typography.labelSmall)
+                    val shown = (seekPreview ?: positionMs).coerceIn(0L, durationMs)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = {
+                            exoPlayer.seekTo((exoPlayer.currentPosition - 10_000).coerceAtLeast(0L))
+                            positionMs = exoPlayer.currentPosition
+                            controlsVisible = true
+                            interactionAt++
+                        }) {
+                            Icon(Icons.Filled.Replay10, contentDescription = "后退 10 秒", tint = Color.White)
+                        }
+                        IconButton(onClick = {
+                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            controlsVisible = true
+                            interactionAt++
+                        }) {
+                            Icon(
+                                if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (isPlaying) "暂停" else "播放",
+                                tint = Color.White,
+                            )
+                        }
+                        IconButton(onClick = {
+                            exoPlayer.seekTo(
+                                (exoPlayer.currentPosition + 10_000).coerceAtMost(durationMs),
+                            )
+                            positionMs = exoPlayer.currentPosition
+                            controlsVisible = true
+                            interactionAt++
+                        }) {
+                            Icon(Icons.Filled.Forward10, contentDescription = "前进 10 秒", tint = Color.White)
+                        }
+                    }
+                    Slider(
+                        value = shown.toFloat(),
+                        onValueChange = {
+                            seekPreview = it.toLong()
+                            controlsVisible = true
+                            interactionAt++
+                        },
+                        onValueChangeFinished = {
+                            seekPreview?.let { exoPlayer.seekTo(it) }
+                            seekPreview = null
+                            interactionAt++
+                        },
+                        valueRange = 0f..durationMs.toFloat(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(formatPlayerTime(shown), color = Color(0xFFD7DCE6), style = MaterialTheme.typography.labelSmall)
+                        Text(formatPlayerTime(durationMs), color = Color(0xFFD7DCE6), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .height(2.dp)
+                        .background(Color.White.copy(alpha = 0.16f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(
+                                (positionMs.toFloat() / durationMs).coerceIn(0f, 1f),
+                            )
+                            .height(2.dp)
+                            .background(Color(0xFF8AB4FF)),
+                    )
                 }
             }
         }
