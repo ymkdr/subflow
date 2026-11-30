@@ -20,4 +20,22 @@ class SrtWriterTest {
         assertTrue(text.contains("2\n00:00:02,000 --> 00:00:03,250\n世界"))
         assertEquals("movie.zh.srt", SrtWriter.suggestedName("movie.mp4"))
     }
+
+    @Test
+    fun writesSourceAndBilingualModes() {
+        val cues = listOf(SubtitleCue(0, 1_000, "hello", "你好"))
+        val source = ByteArrayOutputStream()
+        SrtWriter.write(cues, source, SubtitleDisplayMode.SOURCE)
+        assertTrue(source.toString("UTF-8").contains("\nhello\n"))
+        assertTrue(!source.toString("UTF-8").contains("你好"))
+
+        val bilingual = ByteArrayOutputStream()
+        SrtWriter.write(cues, bilingual, SubtitleDisplayMode.BILINGUAL)
+        assertTrue(bilingual.toString("UTF-8").contains("hello\n你好"))
+        assertEquals("movie.orig.srt", SrtWriter.suggestedName("movie.mp4", SubtitleDisplayMode.SOURCE))
+        assertEquals(
+            "movie.bilingual.srt",
+            SrtWriter.suggestedName("movie.mp4", SubtitleDisplayMode.BILINGUAL),
+        )
+    }
 }

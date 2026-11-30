@@ -26,9 +26,17 @@ object SrtWriter {
         output.flush()
     }
 
-    fun suggestedName(videoName: String): String {
+    fun suggestedName(
+        videoName: String,
+        mode: SubtitleDisplayMode = SubtitleDisplayMode.TRANSLATION,
+    ): String {
         val stem = videoName.substringBeforeLast('.', videoName)
-        return stem + ".zh.srt"
+        val suffix = when (mode) {
+            SubtitleDisplayMode.SOURCE -> ".orig"
+            SubtitleDisplayMode.TRANSLATION -> ".zh"
+            SubtitleDisplayMode.BILINGUAL -> ".bilingual"
+        }
+        return stem + suffix + ".srt"
     }
 
     private fun formatTime(ms: Long): String {

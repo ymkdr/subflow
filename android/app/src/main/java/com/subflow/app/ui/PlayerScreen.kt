@@ -24,12 +24,14 @@ import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -113,6 +115,8 @@ fun PlayerScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
     var showTranslate by remember { mutableStateOf(false) }
+    var exportMode by remember { mutableStateOf(style.displayMode) }
+    var showExportMode by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
 
     val renderersFactory = remember(context) {
@@ -203,7 +207,7 @@ fun PlayerScreen(
                 runCatching {
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { output ->
-                            SrtWriter.write(cues, output, style.displayMode)
+                            SrtWriter.write(cues, output, exportMode)
                         } ?: error("无法写入文件")
                     }
                 }.onSuccess {
@@ -342,7 +346,7 @@ fun PlayerScreen(
                 if (cues.isEmpty()) {
                     scope.launch { snackbar.showSnackbar("没有可导出的字幕") }
                 } else {
-                    exportLauncher.launch(SrtWriter.suggestedName(videoName))
+                    showExportMode = true
                 }
             }) {
                 Icon(Icons.Filled.SaveAlt, contentDescription = "导出 SRT", tint = Color.White)
@@ -385,6 +389,39 @@ fun PlayerScreen(
                 SubtitleEditStore.save(videoUri.toString(), editBase, edited)
             },
             onDismiss = { showEditor = false },
+        )
+    }
+
+    if (showExportMode) {
+        AlertDialog(
+            onDismissRequest = { showExportMode = false },
+            title = { Text("导出 SRT") },
+            text = {
+                Column {
+                    Text("选择导出内容（当前 " + cues.size + " 条）")
+                    SubtitleDisplayMode.entries.forEach { mode ->
+                        TextButton(
+                            onClick = {
+                                exportMode = mode
+                                showExportMode = false
+                                exportLauncher.launch(SrtWriter.suggestedName(videoName, mode))
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                when (mode) {
+                                    SubtitleDisplayMode.SOURCE -> "仅原文"
+                                    SubtitleDisplayMode.TRANSLATION -> "仅译文"
+                                    SubtitleDisplayMode.BILINGUAL -> "双语（原文 + 译文）"
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showExportMode = false }) { Text("取消") }
+            },
         )
     }
 

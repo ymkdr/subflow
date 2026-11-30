@@ -267,7 +267,11 @@ fun HomeScreen(
                     color = Color.White,
                 )
                 Text(
-                    "游戏录屏、强 BGM 时更准；对话为主的视频建议关闭。",
+                    if (strongBackgroundAudio) {
+                        "适合稀疏人声 + 持续 BGM；密集播报可能漏句，字幕时间可能不准。"
+                    } else {
+                        "游戏录屏、强 BGM 时可开启；对话为主的视频建议关闭。"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFF9AA1AE),
                 )

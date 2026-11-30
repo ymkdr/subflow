@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.subflow.app.data.SrtWriter
 import com.subflow.app.data.SubtitleCue
+import com.subflow.app.data.SubtitleDisplayMode
 import com.subflow.app.data.SubtitleEditStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -58,6 +60,7 @@ fun ResultScreen(
         mutableStateOf(SubtitleEditStore.editedFor(editKey, cues) ?: cues)
     }
     var showEditor by remember { mutableStateOf(false) }
+    var exportMode by remember { mutableStateOf(SubtitleDisplayMode.TRANSLATION) }
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/x-subrip"),
     ) { uri ->
@@ -66,7 +69,7 @@ fun ResultScreen(
                 runCatching {
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { output ->
-                            SrtWriter.write(editedCues, output)
+                            SrtWriter.write(editedCues, output, exportMode)
                         } ?: error("无法写入文件")
                     }
                 }.onSuccess {
@@ -117,9 +120,28 @@ fun ResultScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Button(onClick = { exportLauncher.launch(SrtWriter.suggestedName(title)) }) {
+                    Button(onClick = {
+                        exportLauncher.launch(SrtWriter.suggestedName(title, exportMode))
+                    }) {
                         Icon(Icons.Filled.SaveAlt, contentDescription = null)
                         Text("导出 SRT", modifier = Modifier.padding(start = 6.dp))
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SubtitleDisplayMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = exportMode == mode,
+                            onClick = { exportMode = mode },
+                            label = {
+                                Text(
+                                    when (mode) {
+                                        SubtitleDisplayMode.SOURCE -> "原文"
+                                        SubtitleDisplayMode.TRANSLATION -> "译文"
+                                        SubtitleDisplayMode.BILINGUAL -> "双语"
+                                    },
+                                )
+                            },
+                        )
                     }
                 }
             }
