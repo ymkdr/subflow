@@ -32,6 +32,7 @@ enum class AsrLanguage(
         ModelFamily.PARAFORMER -> ""
         ModelFamily.SENSEVOICE -> sherpaCode
         ModelFamily.WHISPER -> if (this == AUTO) "" else sherpaCode
+        ModelFamily.STREAMING_ZIPFORMER -> ""
     }
 
     companion object {

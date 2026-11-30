@@ -30,3 +30,6 @@ Thumbs.db
 # Local working dirs (models, extracted audio, frames)
 .tmp-*/
 docs/evidence/eval/
+
+# scratch screenshots / UI dumps from device debugging
+.tmp-*

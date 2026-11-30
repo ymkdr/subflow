@@ -24,6 +24,15 @@ enum class ModelFamily(
         ),
     ),
 
+    /**
+     * Streaming/online transducer (zipformer2), used for live captions only.
+     * Not part of the batch generation selection.
+     */
+    STREAMING_ZIPFORMER(
+        displayName = "流式 Zipformer",
+        supportedLanguages = setOf(AsrLanguage.ZH),
+    ),
+
     /** Multilingual, word-level timestamps, slower than SenseVoice. */
     WHISPER(
         displayName = "Whisper",
@@ -174,6 +183,45 @@ object ModelCatalog {
         available = true,
     )
 
+    /**
+     * SF-402 live captions. 25 MB int8 transducer; intentionally NOT part of
+     * ModelSelection so batch generation keeps using Paraformer/SenseVoice.
+     */
+    val STREAMING_ZIPFORMER_ZH = ModelSpec(
+        id = "streaming-zipformer-zh-14m",
+        displayName = "流式 Zipformer 中文模型",
+        family = ModelFamily.STREAMING_ZIPFORMER,
+        sizeLabel = "约 25 MB",
+        dirName = "streaming-zipformer-zh-14m",
+        requiredFiles = listOf(
+            ModelFile("encoder-epoch-99-avg-1.int8.onnx", expectedBytes = 21_621_684L),
+            ModelFile("decoder-epoch-99-avg-1.int8.onnx", expectedBytes = 1_888_682L),
+            ModelFile("joiner-epoch-99-avg-1.int8.onnx", expectedBytes = 1_795_562L),
+            ModelFile("tokens.txt", expectedBytes = 48_697L),
+        ),
+        sources = mapOf(
+            "encoder-epoch-99-avg-1.int8.onnx" to mirrorUrls(
+                "csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23",
+                "encoder-epoch-99-avg-1.int8.onnx",
+            ),
+            "decoder-epoch-99-avg-1.int8.onnx" to mirrorUrls(
+                "csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23",
+                "decoder-epoch-99-avg-1.int8.onnx",
+            ),
+            "joiner-epoch-99-avg-1.int8.onnx" to mirrorUrls(
+                "csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23",
+                "joiner-epoch-99-avg-1.int8.onnx",
+            ),
+            "tokens.txt" to mirrorUrls(
+                "csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23",
+                "tokens.txt",
+            ),
+        ),
+        defaultLanguage = AsrLanguage.ZH,
+        supportsLanguageDetection = false,
+        available = true,
+    )
+
     /** Registered as the accuracy-first fallback for D2/D5. */
     val WHISPER_BASE = ModelSpec(
         id = "whisper-base",
@@ -190,7 +238,12 @@ object ModelCatalog {
         available = false,
     )
 
-    val all: List<ModelSpec> = listOf(PARAFORMER_ZH, SENSEVOICE_SMALL, WHISPER_BASE)
+    val all: List<ModelSpec> = listOf(
+        PARAFORMER_ZH,
+        SENSEVOICE_SMALL,
+        STREAMING_ZIPFORMER_ZH,
+        WHISPER_BASE,
+    )
 
     /** What the app uses until the language picker exists (D4). */
     val default: ModelSpec get() = PARAFORMER_ZH

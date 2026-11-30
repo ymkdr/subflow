@@ -21,6 +21,10 @@ import android.util.Log
 import com.subflow.app.MainActivity
 import com.subflow.app.data.CaptureHub
 import com.subflow.app.data.CaptureStatus
+import com.subflow.app.data.LiveCaptionEngine
+import com.subflow.app.data.LiveCaptionHub
+import com.subflow.app.data.ModelCatalog
+import com.subflow.app.data.ModelManager
 import com.subflow.app.data.SystemAudioRecorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +52,7 @@ class SystemAudioService : Service() {
     private var projection: MediaProjection? = null
     private var recorder: SystemAudioRecorder? = null
     private var captureFile: File? = null
+    private var liveEngine: LiveCaptionEngine? = null
     private var tick: Job? = null
     private var finishing = false
 
@@ -71,7 +76,17 @@ class SystemAudioService : Service() {
             return START_NOT_STICKY
         }
         // startForeground FIRST: getMediaProjection throws SecurityException otherwise.
-        startInForeground()
+        // It can still fail when consent was cancelled/half-finished and the
+        // projection appop is missing; that must not crash the app.
+        val foreground = runCatching { startInForeground() }
+        if (foreground.isFailure) {
+            Log.e(TAG, "startForeground failed", foreground.exceptionOrNull())
+            CaptureHub.publish(
+                CaptureStatus.Failed("录屏/录音授权无效，请重新点「开始录制」并完成系统授权。"),
+            )
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (!begin(resultCode, resultData)) {
             CaptureHub.publish(
                 CaptureStatus.Failed("无法开始采集系统音频。可能是设备不支持，或录制权限被拒绝。"),
@@ -117,6 +132,23 @@ class SystemAudioService : Service() {
             return false
         }
         recorder = newRecorder
+
+        // SF-402: live captions need the optional 25 MB streaming model.
+        // Without it recording still works and the batch pipeline runs later.
+        LiveCaptionHub.reset()
+        val streamingSpec = ModelCatalog.STREAMING_ZIPFORMER_ZH
+        if (ModelManager.isInstalled(this, streamingSpec)) {
+            val engine = runCatching { LiveCaptionEngine(this, streamingSpec) }.getOrNull()
+            if (engine != null && engine.active) {
+                liveEngine = engine
+                newRecorder.onSamples = { samples -> engine.submit(samples) }
+                Log.i(TAG, "live captions enabled")
+            } else {
+                engine?.close()
+                Log.w(TAG, "live caption engine unavailable")
+            }
+        }
+
         CaptureHub.publish(CaptureStatus.Recording(0L, 0f))
         startTicking()
         Log.i(TAG, "capture started file=" + file.absolutePath)
@@ -141,6 +173,9 @@ class SystemAudioService : Service() {
         finishing = true
         tick?.cancel()
         tick = null
+        liveEngine?.close()
+        liveEngine = null
+        LiveCaptionHub.reset()
         val rec = recorder
         recorder = null
         val file = captureFile
@@ -270,6 +305,9 @@ class SystemAudioService : Service() {
 
     override fun onDestroy() {
         tick?.cancel()
+        liveEngine?.close()
+        liveEngine = null
+        LiveCaptionHub.reset()
         if (recorder != null) recorder?.stop()
         recorder = null
         runCatching { projection?.stop() }

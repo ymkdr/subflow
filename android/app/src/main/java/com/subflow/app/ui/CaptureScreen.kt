@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,10 +38,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,9 +52,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.subflow.app.data.CaptureHub
 import com.subflow.app.data.CaptureStatus
+import com.subflow.app.data.LiveCaptionHub
+import com.subflow.app.data.ModelCatalog
+import com.subflow.app.data.ModelDownloader
+import com.subflow.app.data.ModelManager
 import com.subflow.app.service.SystemAudioService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * SF-401 setup/recording screen for system-audio capture.
@@ -66,9 +81,46 @@ fun CaptureScreen(
     val projectionManager = remember { context.getSystemService(MediaProjectionManager::class.java) }
     var status by remember { mutableStateOf<CaptureStatus>(CaptureHub.status.value) }
     var message by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val streamingSpec = remember { ModelCatalog.STREAMING_ZIPFORMER_ZH }
+    var streamingInstalled by remember { mutableStateOf(ModelManager.isInstalled(context, streamingSpec)) }
+    var downloading by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableStateOf(0f) }
+    val live by LiveCaptionHub.state.collectAsState()
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     LaunchedEffect(Unit) {
         CaptureHub.status.collect { status = it }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                streamingInstalled = ModelManager.isInstalled(context, streamingSpec)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun downloadStreamingModel() {
+        if (downloading) return
+        downloading = true
+        downloadProgress = 0f
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    ModelDownloader.install(context, streamingSpec) { progress ->
+                        mainHandler.post { downloadProgress = progress }
+                    }
+                }
+            }
+            downloading = false
+            streamingInstalled = ModelManager.isInstalled(context, streamingSpec)
+            result.onSuccess { message = "实时字幕模型已安装" }
+                .onFailure { message = it.message ?: "下载失败，请检查网络" }
+        }
     }
 
     val consent = rememberLauncherForActivityResult(
@@ -190,6 +242,80 @@ fun CaptureScreen(
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (recording.level < 0.002f) Color(0xFFFFB4AB) else Color(0xFF9AA1AE),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF17181C)),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "实时字幕（可选）",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            if (streamingInstalled) "已安装" else "未安装",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (streamingInstalled) Color(0xFF7BD88F) else Color(0xFFFFB4AB),
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    if (!streamingInstalled) {
+                        Text(
+                            "装一个 25 MB 的流式模型，录制时就能边录边出字（目前先显示在本页）。不装也能录完再识别。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF9AA1AE),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        if (downloading) {
+                            Text(
+                                "下载中 " + (downloadProgress * 100).toInt() + "%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF8AB4FF),
+                            )
+                        } else {
+                            OutlinedButton(
+                                onClick = { downloadStreamingModel() },
+                                shape = RoundedCornerShape(10.dp),
+                            ) { Text("下载流式模型（约 25 MB）") }
+                        }
+                    } else if (recording != null) {
+                        val finals = live.finals.takeLast(2)
+                        if (finals.isEmpty() && live.partial.isBlank()) {
+                            Text(
+                                "等待说话…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF9AA1AE),
+                            )
+                        } else {
+                            finals.forEach { line ->
+                                Text(
+                                    line,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                            }
+                            if (live.partial.isNotBlank()) {
+                                Text(
+                                    live.partial,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color(0xFF9AA1AE),
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            "录制时会在这里实时显示识别到的句子；停止后照常生成完整字幕。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF9AA1AE),
                         )
                     }
                 }
