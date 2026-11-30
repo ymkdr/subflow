@@ -5,9 +5,9 @@
 ## 1. 当前状态
 
 - 版本：`0.4.0-dev`（versionCode 6），debug 标准包已装到 PKC110；
-- 最新代码：`398226b`（含最近字幕修复、B 站式控制层、播放器/信息架构方向文档）；
-- JVM 测试：116 个全绿；lint 无 error；
-- Phase 1/2/3 已完成；Phase 4/5 未开始；轨道 B 未开始。
+- 最新代码：SF-403 提交（系统悬浮字幕）；
+- JVM 测试：132 个全绿；lint 无 error；
+- Phase 1/2/3 已完成；**Phase 4 进行中：SF-403 ✅，SF-401 下一步**；Phase 5 未开始；轨道 B 未开始。
 
 ## 2. Phase 3 交付与已知限制
 
@@ -35,12 +35,15 @@
 
 ## 3. Phase 4 任务
 
-路线图：SF-401–405。建议顺序：
+路线图：SF-401–405。顺序：
 
-1. **SF-403 悬浮窗 + 权限**：先做可拖动的字幕浮层（SYSTEM_ALERT_WINDOW + 前台服务），这是“看外部视频”的核心；
-2. **SF-401 系统音频/屏幕捕获**：MediaProjection，Android 10+ 音频捕获；需要每次用户授权、FGS type mediaProjection；不能捕获受保护音频；
+1. **SF-403 悬浮窗 + 权限** ✅（2026-11-30）：可拖动字幕浮层，`SYSTEM_ALERT_WINDOW` + `specialUse` 前台服务，点字幕暂停/继续，通知栏暂停/关闭；位置按屏幕比例持久化；
+   - 新增：`service/OverlaySubtitleService.kt`、`ui/OverlayScreen.kt`、`data/OverlayClock.kt`、`data/OverlayConfig.kt`、`data/OverlayHub.kt`；
+   - 真机：桌面/哔哩哔哩上层显示、拖动、暂停/恢复、停止均验证；
+   - 不做：PiP（B08）、外部播放器进度读取（不可行）、延迟校准（SF-404）；
+2. **SF-401 系统音频/屏幕捕获**：MediaProjection + AudioPlaybackCapture；每次用户授权、FGS type mediaProjection、Android 14+ token 单次有效；不能捕获受保护音频/禁采 App；
 3. **SF-404 延迟/同步**：浮层相对系统播放的延迟校准，手动 ±；
-4. **SF-402 流式 ASR**：把当前分段识别改成低延迟流式；先确认现有 sherpa 模型/接口是否支持 streaming，必要时换模型；
+4. **SF-402 流式 ASR**：现有 sherpa AAR 已有 OnlineRecognizer；SenseVoice 不支持流式，需下载 streaming-zipformer（24 MB 起）；
 5. **SF-405 FFmpeg 兜底**：冷门容器音轨提取；注意包体，优先按需。
 
 每项都要：build + test + lint + 真机 demo + 文档。
@@ -48,6 +51,10 @@
 ## 4. 关键代码位置
 
 - `android/app/src/main/java/com/subflow/app/service/GenerationService.kt`：前台服务/通知/阶段；
+- `service/OverlaySubtitleService.kt`：SF-403 系统悬浮窗（独立 FGS + WindowManager）；
+- `ui/OverlayScreen.kt`：悬浮字幕设置页（权限/项目/样式/位置）；
+- `data/OverlayClock.kt`：浮层计时 + 延迟查表（SF-404 扩展点）；
+- `data/OverlayConfig.kt`：悬浮窗设置持久化；
 - `data/AudioExtractor.kt`：音轨抽取、30 s 看门狗；
 - `data/GenerationHub.kt` / `GenerationStore.kt`：状态/断点；
 - `ui/PlayerScreen.kt`：Media3 播放/字幕浮层/编辑/导出；

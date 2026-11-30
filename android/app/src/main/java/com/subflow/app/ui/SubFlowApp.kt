@@ -46,6 +46,7 @@ private sealed interface AppScreen {
     ) : AppScreen
     data class Generate(val uri: Uri, val name: String, val audioOnly: Boolean) : AppScreen
     data object Settings : AppScreen
+    data object Overlay : AppScreen
     data class Picker(val mode: PickMode) : AppScreen
     data class Result(val name: String, val cues: List<SubtitleCue>) : AppScreen
 }
@@ -79,6 +80,9 @@ fun SubFlowApp() {
             if (initialUri != null) AppScreen.Player(initialUri, initialName) else AppScreen.Home,
         )
     }
+    // Overlay setup is reachable from both Home and Settings; Back returns to
+    // whichever page the user came from instead of always dumping them Home.
+    var overlayBackTo by remember { mutableStateOf<AppScreen>(AppScreen.Home) }
 
     // ACTION_GET_CONTENT instead of OPEN_DOCUMENT: some vendor "Files" apps
     // (e.g. version 45.0.0.8 on the tester's device) crash on OPEN_DOCUMENT.
@@ -192,16 +196,21 @@ fun SubFlowApp() {
     // PlayerScreen installs its own handler (pause + back), so it is excluded.
     BackHandler(
         enabled = screen is AppScreen.Settings ||
+            screen is AppScreen.Overlay ||
             screen is AppScreen.Generate ||
             screen is AppScreen.Result ||
             screen is AppScreen.Picker,
     ) {
-        if (screen is AppScreen.Generate) {
-            // Leaving the progress screen should not cancel the foreground job;
-            // it keeps running and can be reopened from the notification.
-            GenerationHub.onUserLeftRunningScreen()
+        when (screen) {
+            is AppScreen.Overlay -> screen = overlayBackTo
+            is AppScreen.Generate -> {
+                // Leaving the progress screen should not cancel the foreground job;
+                // it keeps running and can be reopened from the notification.
+                GenerationHub.onUserLeftRunningScreen()
+                screen = AppScreen.Home
+            }
+            else -> screen = AppScreen.Home
         }
-        screen = AppScreen.Home
     }
 
     AnimatedContent(
@@ -232,6 +241,10 @@ fun SubFlowApp() {
             onPickVideo = { screen = AppScreen.Picker(PickMode.PLAY) },
             onGenerate = { screen = AppScreen.Picker(PickMode.GENERATE) },
             onOpenSettings = { screen = AppScreen.Settings },
+            onOpenOverlay = {
+                overlayBackTo = AppScreen.Home
+                screen = AppScreen.Overlay
+            },
             language = language,
             onLanguageChange = { picked ->
                 language = picked
@@ -303,7 +316,14 @@ fun SubFlowApp() {
                 pendingCheckpoint = null
             },
         )
-        AppScreen.Settings -> SettingsScreen(onBack = { screen = AppScreen.Home })
+        AppScreen.Settings -> SettingsScreen(
+            onBack = { screen = AppScreen.Home },
+            onOpenOverlay = {
+                overlayBackTo = AppScreen.Settings
+                screen = AppScreen.Overlay
+            },
+        )
+        AppScreen.Overlay -> OverlayScreen(onBack = { screen = overlayBackTo })
         is AppScreen.Picker -> MediaPickerScreen(
             title = if (current.mode == PickMode.PLAY) "选择视频" else "选择要生成字幕的视频",
             onBack = { screen = AppScreen.Home },

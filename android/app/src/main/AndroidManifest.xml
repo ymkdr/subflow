@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- SF-403: floating subtitles above OTHER apps. PiP (Track B B08) does NOT need this. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
@@ -42,6 +45,16 @@
             android:name=".service.GenerationService"
             android:exported="false"
             android:foregroundServiceType="mediaProcessing" />
+
+        <!-- SF-403 overlay: kept separate from the generation service on purpose. -->
+        <service
+            android:name=".service.OverlaySubtitleService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="floating subtitles shown over other apps while the user watches external video" />
+        </service>
     </application>
 
 </manifest>
