@@ -76,9 +76,21 @@ object AudioExtractor {
                 AudioFormat.ENCODING_PCM_16BIT
             }
 
-            val codec = MediaCodec.createDecoderByType(mime)
+            // SF-405: a codec the ROM does not ship (AC-3/DTS/rare MKV) fails
+            // here; say so instead of surfacing a raw MediaCodec error.
+            val codec = runCatching { MediaCodec.createDecoderByType(mime) }.getOrElse {
+                throw UnsupportedAudioFormatException(
+                    "系统没有 " + mime + " 的音轨解码器（冷门编码或容器）。",
+                )
+            }
             decoder = codec
-            codec.configure(format, null, null, 0)
+            runCatching { codec.configure(format, null, null, 0) }.onFailure {
+                codec.release()
+                decoder = null
+                throw UnsupportedAudioFormatException(
+                    "系统无法解码 " + mime + " 音轨（冷门编码或容器）。",
+                )
+            }
             codec.start()
 
             val wavWriter = WavWriter(output, TARGET_RATE)
