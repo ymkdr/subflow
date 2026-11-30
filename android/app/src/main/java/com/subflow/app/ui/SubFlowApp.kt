@@ -152,6 +152,7 @@ fun SubFlowApp() {
         if (resumed) {
             pendingCheckpoint = com.subflow.app.data.GenerationStore.list(context).firstOrNull()
             recentProjects = SubtitleProjectStore.list(context)
+                .filter { it.kind != SavedSubtitleProject.KIND_CAPTURE }
             // Tapping the recording notification should land on the capture screen.
             if (com.subflow.app.data.CaptureHub.openRequested) {
                 com.subflow.app.data.CaptureHub.openRequested = false
