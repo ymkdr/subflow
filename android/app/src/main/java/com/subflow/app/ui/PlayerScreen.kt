@@ -1,6 +1,7 @@
 package com.subflow.app.ui
 
 import android.content.Intent
+import android.view.View
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,6 +29,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -59,6 +61,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.R as Media3R
 import com.subflow.app.data.LoadedSubtitle
 import com.subflow.app.data.PlayerPreferences
 import com.subflow.app.data.SubtitleCue
@@ -112,6 +115,8 @@ fun PlayerScreen(
         }
     }
     var positionMs by remember { mutableLongStateOf(0L) }
+    var durationMs by remember { mutableLongStateOf(0L) }
+    var seekPreview by remember { mutableStateOf<Long?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
     var showTranslate by remember { mutableStateOf(false) }
@@ -160,6 +165,7 @@ fun PlayerScreen(
     LaunchedEffect(exoPlayer) {
         while (true) {
             positionMs = exoPlayer.currentPosition
+            durationMs = exoPlayer.duration.coerceAtLeast(0L)
             delay(80)
         }
     }
@@ -242,6 +248,10 @@ fun PlayerScreen(
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    // The custom seek bar below replaces Media3's tiny time bar.
+                    findViewById<View>(Media3R.id.exo_progress)?.visibility = View.GONE
+                    findViewById<View>(Media3R.id.exo_position)?.visibility = View.GONE
+                    findViewById<View>(Media3R.id.exo_duration)?.visibility = View.GONE
                 }
             },
             update = { it.player = exoPlayer },
@@ -257,7 +267,7 @@ fun PlayerScreen(
                 )
                 .padding(
                     top = if (style.position == SubtitlePosition.TOP) 92.dp else 0.dp,
-                    bottom = if (style.position == SubtitlePosition.BOTTOM) 104.dp else 0.dp,
+                    bottom = if (style.position == SubtitlePosition.BOTTOM) 190.dp else 0.dp,
                 ),
         )
 
@@ -356,12 +366,46 @@ fun PlayerScreen(
             }
         }
 
+        if (durationMs > 0L) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f)),
+                        ),
+                    )
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp)
+                    .padding(bottom = 80.dp),
+            ) {
+                val shown = (seekPreview ?: positionMs).coerceIn(0L, durationMs)
+                Slider(
+                    value = shown.toFloat(),
+                    onValueChange = { seekPreview = it.toLong() },
+                    onValueChangeFinished = {
+                        seekPreview?.let { exoPlayer.seekTo(it) }
+                        seekPreview = null
+                    },
+                    valueRange = 0f..durationMs.toFloat(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(formatPlayerTime(shown), color = Color(0xFFD7DCE6), style = MaterialTheme.typography.labelSmall)
+                    Text(formatPlayerTime(durationMs), color = Color(0xFFD7DCE6), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+
         SnackbarHost(
             hostState = snackbar,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 72.dp),
+                .padding(bottom = 140.dp),
         )
     }
 
@@ -439,4 +483,10 @@ fun PlayerScreen(
             },
         )
     }
+}
+private fun formatPlayerTime(ms: Long): String {
+    val safe = (ms / 1000).coerceAtLeast(0)
+    val minutes = safe / 60
+    val seconds = safe % 60
+    return minutes.toString() + ":" + seconds.toString().padStart(2, '0')
 }
