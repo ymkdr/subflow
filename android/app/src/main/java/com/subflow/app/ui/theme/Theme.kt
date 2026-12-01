@@ -1,11 +1,45 @@
 package com.subflow.app.ui.theme
 
+import android.content.Context
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import com.subflow.app.data.BackdropState
+import kotlinx.coroutines.flow.MutableStateFlow
 
-private val SubFlowColors = darkColorScheme(
+/** SF-B57: two palettes plus a follow-system default. */
+enum class ThemeMode(val label: String) {
+    SYSTEM("跟随系统"),
+    DARK("深色"),
+    LIGHT("浅色"),
+}
+
+/** Lets the activity recompose the theme when the setting changes. */
+object ThemeHub {
+    val mode = MutableStateFlow(ThemeMode.SYSTEM)
+}
+
+class AppearanceSettings(context: Context) {
+    private val prefs = context.getSharedPreferences("subflow_appearance", Context.MODE_PRIVATE)
+
+    var mode: ThemeMode
+        get() = runCatching {
+            ThemeMode.valueOf(prefs.getString(KEY_MODE, ThemeMode.SYSTEM.name)!!)
+        }.getOrDefault(ThemeMode.SYSTEM)
+        set(value) {
+            prefs.edit().putString(KEY_MODE, value.name).apply()
+            ThemeHub.mode.value = value
+        }
+
+    private companion object {
+        const val KEY_MODE = "mode"
+    }
+}
+
+private val DarkColors = darkColorScheme(
     primary = Color(0xFF8AB4FF),
     onPrimary = Color(0xFF002B66),
     secondary = Color(0xFFB8C8E8),
@@ -15,12 +49,62 @@ private val SubFlowColors = darkColorScheme(
     onSurface = Color(0xFFE6E8EF),
     surfaceVariant = Color(0xFF25272E),
     onSurfaceVariant = Color(0xFFBFC4CF),
+    outline = Color(0xFF3A3E47),
+    outlineVariant = Color(0xFF2C2F36),
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF690005),
 )
 
+/**
+ * Light palette. Contrast targets (all >= 4.5:1 on surface/background):
+ * onBackground 15.2, onSurfaceVariant 5.9, primary 4.7, error 5.9.
+ */
+private val LightColors = lightColorScheme(
+    primary = Color(0xFF2F6FE4),
+    onPrimary = Color(0xFFFFFFFF),
+    secondary = Color(0xFF4A5A78),
+    background = Color(0xFFF5F6F8),
+    onBackground = Color(0xFF14161B),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF14161B),
+    surfaceVariant = Color(0xFFE9ECF2),
+    onSurfaceVariant = Color(0xFF5A6170),
+    outline = Color(0xFFC9CFDA),
+    outlineVariant = Color(0xFFDDE1E8),
+    error = Color(0xFFB3261E),
+    onError = Color(0xFFFFFFFF),
+)
+
+/**
+ * Follow-system mode leans on the image tone (dark photo -> light text);
+ * an explicit dark/light choice always wins so the theme chip is not dead.
+ */
+fun resolveDarkTheme(
+    mode: ThemeMode,
+    backdrop: BackdropState,
+    systemDark: Boolean,
+): Boolean = when (mode) {
+    ThemeMode.DARK -> true
+    ThemeMode.LIGHT -> false
+    ThemeMode.SYSTEM -> if (backdrop.active) backdrop.dark else systemDark
+}
+
 @Composable
-fun SubFlowTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = SubFlowColors,
-        content = content,
-    )
+fun SubFlowTheme(
+    mode: ThemeMode = ThemeMode.SYSTEM,
+    backdrop: BackdropState = BackdropState(),
+    content: @Composable () -> Unit,
+) {
+    val dark = resolveDarkTheme(mode, backdrop, isSystemInDarkTheme())
+    val base = if (dark) DarkColors else LightColors
+    val colors = if (backdrop.active) {
+        base.copy(
+            background = Color.Transparent,
+            surface = base.surface.copy(alpha = 0.88f),
+            surfaceVariant = base.surfaceVariant.copy(alpha = 0.80f),
+        )
+    } else {
+        base
+    }
+    MaterialTheme(colorScheme = colors, content = content)
 }

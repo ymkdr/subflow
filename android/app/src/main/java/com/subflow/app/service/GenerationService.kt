@@ -87,7 +87,8 @@ class GenerationService : Service() {
         // SF-401: capture already produced the 16 kHz WAV; skip extraction and
         // the content-URI identity check (a file:// URI has no size metadata).
         val wavPath = intent?.getStringExtra(EXTRA_WAV_PATH)
-        skipTranslation = intent?.getBooleanExtra(EXTRA_SKIP_TRANSLATION, false) ?: false
+        skipTranslation = (intent?.getBooleanExtra(EXTRA_SKIP_TRANSLATION, false) ?: false) ||
+            !TranslationSettings(applicationContext).generateTranslate
         restart = intent?.getBooleanExtra(EXTRA_RESTART, false) ?: false
         if (uri == null) {
             stopSelf()

@@ -82,12 +82,18 @@ dependencies {
 
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-ui:1.11.1")
+    implementation("androidx.media3:media3-session:1.11.1")
 
     // Prebuilt sherpa-onnx runtime (Apache-2.0) with arm64-v8a / x86_64 libs.
     // 8.6.10: native libs are 16 KB page aligned (required since Android 15).
     implementation("com.bihe0832.android:lib-sherpa-onnx:8.6.10")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    // SF-B58: custom backdrop (static images + animated GIF/WebP), Coil 2.
+    implementation("io.coil-kt:coil-compose:2.6.0")
+    implementation("io.coil-kt:coil-gif:2.6.0")
+    implementation("io.coil-kt:coil-video:2.6.0")
 
     // SF-502b: FFmpeg for audio extraction (AAC ~310x realtime, AC-3 kept).
     // LGPL v3; see NOTICE. The AAR needs smart-exception explicitly because

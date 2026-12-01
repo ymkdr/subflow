@@ -1,7 +1,23 @@
 package com.subflow.app.ui
 
+import android.app.Activity
+import android.app.PictureInPictureParams
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.content.Context.AUDIO_SERVICE
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import androidx.core.content.ContextCompat
+import androidx.media3.session.MediaSession
+import com.subflow.app.MainActivity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.util.Rational
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,13 +28,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -26,23 +48,43 @@ import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.PictureInPicture
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,14 +93,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import android.view.WindowManager
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -66,9 +117,13 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.media3.ui.PlayerView
 import com.subflow.app.data.LoadedSubtitle
+import com.subflow.app.data.LocalMedia
+import com.subflow.app.data.MediaLibrary
 import com.subflow.app.data.PlayerPreferences
+import com.subflow.app.data.PlayerStateStore
 import com.subflow.app.data.SubtitleCue
 import com.subflow.app.data.SubtitleDisplayMode
 import com.subflow.app.data.SubtitleEditStore
@@ -83,6 +138,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private fun Context.findPlayerActivity(): Activity? {
+    var current: Context = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return current as? Activity
+}
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(
@@ -93,30 +157,63 @@ fun PlayerScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val view = LocalView.current
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val preferences = remember { PlayerPreferences(context) }
+    val stateStore = remember { PlayerStateStore(context) }
+    val activity = remember(context) { context.findPlayerActivity() }
     var style by remember { mutableStateOf(preferences.load()) }
+    // Current media can change when the user goes to the previous/next file.
+    var currentUri by remember { mutableStateOf(videoUri) }
+    var currentName by remember { mutableStateOf(videoName) }
+    var queue by remember { mutableStateOf<List<LocalMedia>>(emptyList()) }
+    var queueIndex by remember { mutableIntStateOf(-1) }
+    var pipRatioIndex by remember { mutableIntStateOf(0) }
+    var showMore by remember { mutableStateOf(false) }
+    var showSpeed by remember { mutableStateOf(false) }
+    var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+    var mirrored by remember { mutableStateOf(false) }
+    var gestureHint by remember { mutableStateOf<String?>(null) }
+    var gestureSeekMs by remember { mutableStateOf<Long?>(null) }
+    var boosting by remember { mutableStateOf(false) }
+    val audioManager = remember {
+        context.getSystemService(AUDIO_SERVICE) as AudioManager
+    }
+    var backgroundPlayback by remember { mutableStateOf(stateStore.backgroundPlayback) }
+    var speed by remember(currentUri) {
+        mutableStateOf(stateStore.speed(currentUri.toString()))
+    }
+    var videoDelayMs by remember(currentUri) {
+        mutableIntStateOf(stateStore.subtitleDelayMs(currentUri.toString()))
+    }
+    var isAudioOnly by remember { mutableStateOf(false) }
+    var inPip by remember { mutableStateOf(false) }
     // Keyed by the video: without the key a second video kept the previous
     // subtitles because Compose reused the remembered state.
-    val savedProject = remember(videoUri) {
-        SubtitleProjectStore.load(context, videoUri.toString())
+    val savedProject = remember(currentUri) {
+        SubtitleProjectStore.load(context, currentUri.toString())
     }
-    var editBase by remember(videoUri) { mutableStateOf(initialCues) }
-    var cues by remember(videoUri) {
+    val baseCues = if (currentUri == videoUri) initialCues else emptyList()
+    var editBase by remember(currentUri) { mutableStateOf(baseCues) }
+    var cues by remember(currentUri) {
         mutableStateOf(
-            SubtitleEditStore.editedFor(videoUri.toString(), initialCues)
-                ?: initialCues.ifEmpty { savedProject?.cues.orEmpty() },
+            SubtitleEditStore.editedFor(currentUri.toString(), baseCues)
+                ?: baseCues.ifEmpty { savedProject?.cues.orEmpty() },
         )
     }
-    var subtitleName by remember(videoUri) {
-        mutableStateOf(initialSubtitleName.ifBlank { savedProject?.name.orEmpty() })
+    var subtitleName by remember(currentUri) {
+        mutableStateOf(
+            (if (currentUri == videoUri) initialSubtitleName else "")
+                .ifBlank { savedProject?.name.orEmpty() },
+        )
     }
     // Also persists automatic generation and every edit; small JSON, no DB.
-    LaunchedEffect(videoUri, cues) {
+    LaunchedEffect(currentUri, cues) {
         if (cues.isNotEmpty()) {
-            SubtitleProjectStore.save(context, videoUri.toString(), videoName, cues)
+            SubtitleProjectStore.save(context, currentUri.toString(), currentName, cues)
         }
     }
     var positionMs by remember { mutableLongStateOf(0L) }
@@ -140,9 +237,69 @@ fun PlayerScreen(
 
     val exoPlayer = remember(videoUri, renderersFactory) {
         ExoPlayer.Builder(context, renderersFactory).build().apply {
-            setMediaItem(MediaItem.fromUri(videoUri))
+            setMediaItem(MediaItem.fromUri(currentUri))
             prepare()
             playWhenReady = true
+        }
+    }
+
+    val mediaSession = remember(exoPlayer) {
+        runCatching {
+            MediaSession.Builder(context, exoPlayer)
+                .setSessionActivity(
+                    PendingIntent.getActivity(
+                        context,
+                        0,
+                        Intent(context, MainActivity::class.java),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                )
+                .build()
+        }.getOrNull()
+    }
+    DisposableEffect(mediaSession) {
+        onDispose { runCatching { mediaSession?.release() } }
+    }
+
+    val focusRequest = remember {
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build(),
+            )
+            .setWillPauseWhenDucked(false)
+            .setOnAudioFocusChangeListener { change ->
+                if (change <= AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                    runCatching { exoPlayer.pause() }
+                }
+            }
+            .build()
+    }
+    LaunchedEffect(isPlaying, exoPlayer) {
+        runCatching {
+            if (isPlaying) audioManager.requestAudioFocus(focusRequest)
+            else audioManager.abandonAudioFocusRequest(focusRequest)
+        }
+    }
+    DisposableEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: android.content.Context?, intent: Intent?) {
+                runCatching { exoPlayer.pause() }
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                receiver,
+                IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+            runCatching { audioManager.abandonAudioFocusRequest(focusRequest) }
         }
     }
 
@@ -180,7 +337,51 @@ fun PlayerScreen(
 
     DisposableEffect(Unit) {
         view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
+        onDispose {
+            view.keepScreenOn = false
+            // Leaving the player must not leave landscape behind or keep audio
+            // running while the app is gone (background playback comes later).
+            runCatching {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
+
+    val playerLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(playerLifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                // Pause on leaving unless the user turned background playback on.
+                if (!PlayerStateStore(context).backgroundPlayback) {
+                    runCatching { exoPlayer.pause() }
+                }
+            }
+        }
+        playerLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { playerLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(currentUri) {
+        val siblings = withContext(Dispatchers.IO) {
+            runCatching { MediaLibrary.siblings(context, currentUri) }.getOrDefault(emptyList())
+        }
+        queue = siblings
+        queueIndex = siblings.indexOfFirst { it.uri == currentUri }
+    }
+
+    fun playQueueItem(index: Int) {
+        if (index !in queue.indices) return
+        val item = queue[index]
+        currentUri = item.uri
+        currentName = item.name
+        exoPlayer.setMediaItem(MediaItem.fromUri(item.uri))
+        exoPlayer.prepare()
+        exoPlayer.play()
+    }
+
+    LaunchedEffect(exoPlayer, speed) {
+        exoPlayer.setPlaybackSpeed(speed)
+        stateStore.setSpeed(currentUri.toString(), speed)
     }
 
     LaunchedEffect(exoPlayer) {
@@ -188,6 +389,12 @@ fun PlayerScreen(
             positionMs = exoPlayer.currentPosition
             durationMs = exoPlayer.duration.coerceAtLeast(0L)
             isPlaying = exoPlayer.isPlaying
+            // An audio file reports a zero-sized video surface.
+            isAudioOnly = durationMs > 0L && exoPlayer.videoSize.height == 0
+            val nowPip = activity?.isInPictureInPictureMode == true
+            if (nowPip != inPip) {
+                inPip = nowPip
+            }
             delay(80)
         }
     }
@@ -203,7 +410,9 @@ fun PlayerScreen(
     }
 
     BackHandler {
-        exoPlayer.pause()
+        // Stop first so the decoder is released before the transition starts;
+        // leaving release() to onDispose made the back navigation stutter.
+        runCatching { exoPlayer.stop() }
         onBack()
     }
 
@@ -222,7 +431,7 @@ fun PlayerScreen(
                     .onSuccess { loaded: LoadedSubtitle ->
                         cues = loaded.cues
                         editBase = loaded.cues
-                        SubtitleEditStore.clear(videoUri.toString())
+                        SubtitleEditStore.clear(currentUri.toString())
                         subtitleName = loaded.name
                         snackbar.showSnackbar("已加载 " + loaded.cues.size + " 条字幕")
                     }
@@ -253,7 +462,29 @@ fun PlayerScreen(
         }
     }
 
-    val lookupPosition = positionMs + style.offsetMs
+    val lookupPosition = positionMs + style.offsetMs + videoDelayMs
+    val showControls = controlsVisible && !inPip
+    val hasPrev = queueIndex > 0
+    val hasNext = queueIndex >= 0 && queueIndex < queue.lastIndex
+    val progressFraction =
+        if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+
+    fun toggleOrientation() {
+        val current = activity ?: return
+        current.requestedOrientation =
+            if (current.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            }
+    }
+
+    fun setScreenBrightness(value: Float) {
+        val window = activity?.window ?: return
+        window.attributes = window.attributes.apply {
+            screenBrightness = value.coerceIn(0.05f, 1f)
+        }
+    }
     val currentCue = remember(cues, lookupPosition) {
         SubtitleParser.findCue(cues, lookupPosition)
     }
@@ -273,9 +504,42 @@ fun PlayerScreen(
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 }
             },
-            update = { it.player = exoPlayer },
-            modifier = Modifier.fillMaxSize(),
+            update = {
+                it.player = exoPlayer
+                it.resizeMode = resizeMode
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(scaleX = if (mirrored) -1f else 1f),
         )
+
+        if (isAudioOnly) {
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    Icons.Filled.GraphicEq,
+                    contentDescription = null,
+                    tint = Color(0xFF8AB4FF),
+                    modifier = Modifier.size(72.dp),
+                )
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    videoName,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 32.dp),
+                )
+                Text(
+                    "音频播放",
+                    color = Color(0xFFC7CEDA),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
 
         SubtitleOverlay(
             cue = currentCue,
@@ -320,18 +584,132 @@ fun PlayerScreen(
         }
 
         // Tap anywhere to show/hide the control cluster (Bilibili-style).
+        if (!inPip) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) {
-                    detectTapGestures {
-                        controlsVisible = !controlsVisible
-                        if (controlsVisible) interactionAt++
-                    }
+                    detectTapGestures(
+                        onTap = {
+                            controlsVisible = !controlsVisible
+                            if (controlsVisible) interactionAt++
+                        },
+                        onDoubleTap = {
+                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            controlsVisible = true
+                            interactionAt++
+                        },
+                        onLongPress = {
+                            boosting = true
+                            exoPlayer.setPlaybackSpeed(3f)
+                            gestureHint = "3× 快进"
+                        },
+                        onPress = {
+                            tryAwaitRelease()
+                            if (boosting) {
+                                boosting = false
+                                exoPlayer.setPlaybackSpeed(speed)
+                                gestureHint = null
+                            }
+                        },
+                    )
+                }
+                .pointerInput(Unit) {
+                    var startPosition = 0L
+                    var startVolume = 0
+                    var maxVolume = 1
+                    var startBrightness = 0.5f
+                    var side = false
+                    var totalDx = 0f
+                    var totalDy = 0f
+                    var axis = 0 // 0 undecided, 1 seek, 2 volume, 3 brightness
+                    detectDragGestures(
+                        onDragStart = { offset ->
+                            startPosition = exoPlayer.currentPosition
+                            startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                            maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                                .coerceAtLeast(1)
+                            startBrightness = activity?.window?.attributes?.screenBrightness
+                                ?.takeIf { it > 0f } ?: 0.5f
+                            side = offset.x > size.width / 2f
+                            totalDx = 0f
+                            totalDy = 0f
+                            axis = 0
+                        },
+                        onDrag = { change, dragAmount ->
+                            totalDx += dragAmount.x
+                            totalDy += dragAmount.y
+                            if (axis == 0 &&
+                                (kotlin.math.abs(totalDx) > 12f || kotlin.math.abs(totalDy) > 12f)
+                            ) {
+                                axis = if (kotlin.math.abs(totalDx) > kotlin.math.abs(totalDy)) {
+                                    1
+                                } else if (side) {
+                                    2
+                                } else {
+                                    3
+                                }
+                            }
+                            when (axis) {
+                                1 -> {
+                                    val delta = (totalDx / size.width) * durationMs
+                                    val target = (startPosition + delta.toLong())
+                                        .coerceIn(0L, durationMs.coerceAtLeast(0L))
+                                    gestureSeekMs = target
+                                    gestureHint = formatPlayerTime(target) + " / " +
+                                        formatPlayerTime(durationMs)
+                                }
+                                2 -> {
+                                    val next = (startVolume - (totalDy / size.height) * maxVolume)
+                                        .toInt().coerceIn(0, maxVolume)
+                                    audioManager.setStreamVolume(
+                                        AudioManager.STREAM_MUSIC, next, 0,
+                                    )
+                                    gestureHint = "音量 " + (next * 100 / maxVolume) + "%"
+                                }
+                                3 -> {
+                                    val next = (startBrightness - totalDy / size.height)
+                                        .coerceIn(0.05f, 1f)
+                                    setScreenBrightness(next)
+                                    gestureHint = "亮度 " + (next * 100).toInt() + "%"
+                                }
+                            }
+                            if (axis != 0) change.consume()
+                        },
+                        onDragEnd = {
+                            if (axis == 1) {
+                                gestureSeekMs?.let { exoPlayer.seekTo(it) }
+                                positionMs = exoPlayer.currentPosition
+                            }
+                            axis = 0
+                            gestureSeekMs = null
+                            gestureHint = null
+                        },
+                        onDragCancel = {
+                            axis = 0
+                            gestureSeekMs = null
+                            gestureHint = null
+                        },
+                    )
                 },
         )
+        }
 
-        if (controlsVisible) {
+        gestureHint?.let { hint ->
+            // Plain text with a soft shadow: no black box blocking subtitles.
+            Text(
+                hint,
+                color = Color.White,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    shadow = Shadow(Color.Black, blurRadius = 12f),
+                ),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 96.dp),
+            )
+        }
+
+        if (showControls) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -356,7 +734,7 @@ fun PlayerScreen(
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(
-                    text = videoName,
+                    text = currentName,
                     color = Color.White,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
@@ -375,32 +753,31 @@ fun PlayerScreen(
             IconButton(onClick = { subtitlePicker.launch(arrayOf("*/*")) }) {
                 Icon(Icons.Filled.Subtitles, contentDescription = "导入字幕", tint = Color.White)
             }
-            IconButton(onClick = {
-                if (cues.isEmpty()) {
-                    scope.launch { snackbar.showSnackbar("请先导入 SRT 字幕") }
-                } else {
-                    showTranslate = true
-                }
-            }) {
-                Icon(Icons.Filled.Translate, contentDescription = "翻译字幕", tint = Color.White)
+            IconButton(onClick = { toggleOrientation() }) {
+                Icon(Icons.Filled.ScreenRotation, contentDescription = "横屏/竖屏", tint = Color.White)
             }
-            IconButton(onClick = {
-                if (cues.isEmpty()) {
-                    scope.launch { snackbar.showSnackbar("没有可导出的字幕") }
-                } else {
-                    showExportMode = true
-                }
-            }) {
-                Icon(Icons.Filled.SaveAlt, contentDescription = "导出 SRT", tint = Color.White)
+            IconButton(
+                onClick = {
+                    runCatching {
+                        val ratios = listOf(Rational(16, 9), Rational(4, 3), Rational(1, 1))
+                        activity?.enterPictureInPictureMode(
+                            PictureInPictureParams.Builder()
+                                .setAspectRatio(ratios[pipRatioIndex.coerceIn(0, 2)])
+                                .build(),
+                        )
+                    }
+                },
+            ) {
+                Icon(Icons.Filled.PictureInPicture, contentDescription = "画中画", tint = Color.White)
             }
-            IconButton(onClick = { showSettings = true }) {
-                Icon(Icons.Filled.Settings, contentDescription = "字幕设置", tint = Color.White)
+            IconButton(onClick = { showMore = true }) {
+                Icon(Icons.Filled.MoreVert, contentDescription = "更多", tint = Color.White)
             }
         }
         }
 
         if (durationMs > 0L) {
-            if (controlsVisible) {
+            if (showControls) {
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -410,14 +787,14 @@ fun PlayerScreen(
                                 listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)),
                             ),
                         )
-                        .navigationBarsPadding()
-                        .padding(horizontal = 18.dp)
-                        .padding(bottom = 10.dp),
+                        .then(if (isLandscape) Modifier else Modifier.navigationBarsPadding())
+                        .padding(horizontal = if (isLandscape) 10.dp else 18.dp)
+                        .padding(bottom = if (isLandscape) 0.dp else 10.dp),
                 ) {
                     val shown = (seekPreview ?: positionMs).coerceIn(0L, durationMs)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconButton(onClick = {
@@ -449,30 +826,83 @@ fun PlayerScreen(
                         }) {
                             Icon(Icons.Filled.Forward10, contentDescription = "前进 10 秒", tint = Color.White)
                         }
+
                     }
-                    Slider(
-                        value = shown.toFloat(),
-                        onValueChange = {
-                            seekPreview = it.toLong()
-                            controlsVisible = true
-                            interactionAt++
-                        },
-                        onValueChangeFinished = {
-                            seekPreview?.let { exoPlayer.seekTo(it) }
-                            seekPreview = null
-                            interactionAt++
-                        },
-                        valueRange = 0f..durationMs.toFloat(),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(formatPlayerTime(shown), color = Color(0xFFD7DCE6), style = MaterialTheme.typography.labelSmall)
-                        Text(formatPlayerTime(durationMs), color = Color(0xFFD7DCE6), style = MaterialTheme.typography.labelSmall)
+                    if (isLandscape) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                formatPlayerTime(shown),
+                                color = Color(0xFFD7DCE6),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                            Slider(
+                                value = shown.toFloat(),
+                                onValueChange = {
+                                    seekPreview = it.toLong()
+                                    controlsVisible = true
+                                    interactionAt++
+                                },
+                                onValueChangeFinished = {
+                                    seekPreview?.let { exoPlayer.seekTo(it) }
+                                    seekPreview = null
+                                    interactionAt++
+                                },
+                                valueRange = 0f..durationMs.toFloat(),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                formatPlayerTime(durationMs),
+                                color = Color(0xFFD7DCE6),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    } else {
+                        Slider(
+                            value = shown.toFloat(),
+                            onValueChange = {
+                                seekPreview = it.toLong()
+                                controlsVisible = true
+                                interactionAt++
+                            },
+                            onValueChangeFinished = {
+                                seekPreview?.let { exoPlayer.seekTo(it) }
+                                seekPreview = null
+                                interactionAt++
+                            },
+                            valueRange = 0f..durationMs.toFloat(),
+                        )
+                    }
+                    if (!isLandscape) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                formatPlayerTime(shown),
+                                color = Color(0xFFD7DCE6),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                            TextButton(onClick = { showSpeed = true }) {
+                                Text(
+                                    String.format(java.util.Locale.US, "%.2f", speed)
+                                        .trimEnd('0').trimEnd('.') + "×",
+                                    color = Color(0xFFD7DCE6),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                            Text(
+                                formatPlayerTime(durationMs),
+                                color = Color(0xFFD7DCE6),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
                     }
                 }
-            } else {
+            } else if (!inPip) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -493,6 +923,25 @@ fun PlayerScreen(
             }
         }
 
+        if (inPip) {
+            // PiP keeps a thin progress bar pinned to the bottom (display only).
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(Color.White.copy(alpha = 0.22f)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progressFraction)
+                        .height(3.dp)
+                        .background(Color(0xFF8AB4FF)),
+                )
+            }
+
+        }
+
         SnackbarHost(
             hostState = snackbar,
             modifier = Modifier
@@ -502,10 +951,128 @@ fun PlayerScreen(
         )
     }
 
+    if (showSpeed) {
+        AlertDialog(
+            onDismissRequest = { showSpeed = false },
+            title = { Text("播放速度") },
+            text = {
+                Column {
+                    listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { option ->
+                        TextButton(
+                            onClick = {
+                                speed = option
+                                showSpeed = false
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                (if (option == 1f) "1.0" else option.toString()) + "×" +
+                                    if (speed == option) "（当前）" else "",
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSpeed = false }) { Text("取消") } },
+        )
+    }
+
+    if (showMore) {
+        if (isLandscape) {
+            PlayerMorePanel(
+                speed = speed,
+                onSpeedChange = { speed = it },
+                videoDelayMs = videoDelayMs,
+                onVideoDelayChange = {
+                    videoDelayMs = it
+                    stateStore.setSubtitleDelayMs(currentUri.toString(), it)
+                },
+                resizeMode = resizeMode,
+                onResizeModeChange = { resizeMode = it },
+                mirrored = mirrored,
+                onMirroredChange = { mirrored = it },
+                pipRatioIndex = pipRatioIndex,
+                onPipRatioChange = { pipRatioIndex = it },
+                hasSubtitles = cues.isNotEmpty(),
+                onOpenStyle = { showMore = false; showSettings = true },
+                onTranslate = { showMore = false; showTranslate = true },
+                onExport = { showMore = false; showExportMode = true },
+                backgroundPlayback = backgroundPlayback,
+                onBackgroundChange = {
+                    backgroundPlayback = it
+                    stateStore.backgroundPlayback = it
+                },
+                onDismiss = { showMore = false },
+            )
+        } else {
+        PlayerMoreSheet(
+            speed = speed,
+            onSpeedChange = { speed = it },
+            videoDelayMs = videoDelayMs,
+            onVideoDelayChange = {
+                videoDelayMs = it
+                stateStore.setSubtitleDelayMs(currentUri.toString(), it)
+            },
+            resizeMode = resizeMode,
+            onResizeModeChange = { resizeMode = it },
+            mirrored = mirrored,
+            onMirroredChange = { mirrored = it },
+            pipRatioIndex = pipRatioIndex,
+            onPipRatioChange = { pipRatioIndex = it },
+            hasSubtitles = cues.isNotEmpty(),
+            onOpenStyle = {
+                showMore = false
+                showSettings = true
+            },
+            onTranslate = {
+                showMore = false
+                showTranslate = true
+            },
+            onExport = {
+                showMore = false
+                showExportMode = true
+            },
+            backgroundPlayback = backgroundPlayback,
+            onBackgroundChange = {
+                backgroundPlayback = it
+                stateStore.backgroundPlayback = it
+            },
+            onDismiss = { showMore = false },
+        )
+        }
+    }
+
     if (showSettings) {
+        if (isLandscape) {
+            SettingsPanel(
+                style = style,
+                onStyleChange = { style = it },
+                speed = speed,
+                onSpeedChange = { speed = it },
+                videoDelayMs = videoDelayMs,
+                onVideoDelayChange = {
+                    videoDelayMs = it
+                    stateStore.setSubtitleDelayMs(currentUri.toString(), it)
+                },
+                onEdit = {
+                    showSettings = false
+                    exoPlayer.pause()
+                    positionMs = exoPlayer.currentPosition
+                    showEditor = true
+                },
+                onDismiss = { showSettings = false },
+            )
+        } else {
         SettingsSheet(
             style = style,
             onStyleChange = { style = it },
+            speed = speed,
+            onSpeedChange = { speed = it },
+            videoDelayMs = videoDelayMs,
+            onVideoDelayChange = {
+                videoDelayMs = it
+                stateStore.setSubtitleDelayMs(currentUri.toString(), it)
+            },
             onEdit = {
                 showSettings = false
                 exoPlayer.pause()
@@ -514,6 +1081,7 @@ fun PlayerScreen(
             },
             onDismiss = { showSettings = false },
         )
+        }
     }
 
     if (showEditor) {
@@ -523,7 +1091,7 @@ fun PlayerScreen(
             initialMode = style.displayMode,
             onCuesChange = { edited ->
                 cues = edited
-                SubtitleEditStore.save(videoUri.toString(), editBase, edited)
+                SubtitleEditStore.save(currentUri.toString(), editBase, edited)
             },
             onDismiss = { showEditor = false },
         )
@@ -541,7 +1109,7 @@ fun PlayerScreen(
                             onClick = {
                                 exportMode = mode
                                 showExportMode = false
-                                exportLauncher.launch(SrtWriter.suggestedName(videoName, mode))
+                                exportLauncher.launch(SrtWriter.suggestedName(currentName, mode))
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -569,7 +1137,7 @@ fun PlayerScreen(
             onTranslated = { translated ->
                 cues = translated
                 editBase = translated
-                SubtitleEditStore.clear(videoUri.toString())
+                SubtitleEditStore.clear(currentUri.toString())
                 style = style.copy(displayMode = SubtitleDisplayMode.TRANSLATION)
                 showTranslate = false
                 scope.launch { snackbar.showSnackbar("翻译完成，已保留原时间轴") }
@@ -582,4 +1150,269 @@ private fun formatPlayerTime(ms: Long): String {
     val minutes = safe / 60
     val seconds = safe % 60
     return minutes.toString() + ":" + seconds.toString().padStart(2, '0')
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun MoreBody(
+    speed: Float,
+    onSpeedChange: (Float) -> Unit,
+    videoDelayMs: Int,
+    onVideoDelayChange: (Int) -> Unit,
+    resizeMode: Int,
+    onResizeModeChange: (Int) -> Unit,
+    mirrored: Boolean,
+    onMirroredChange: (Boolean) -> Unit,
+    pipRatioIndex: Int,
+    onPipRatioChange: (Int) -> Unit,
+    hasSubtitles: Boolean,
+    onOpenStyle: () -> Unit,
+    onTranslate: () -> Unit,
+    onExport: () -> Unit,
+    backgroundPlayback: Boolean,
+    onBackgroundChange: (Boolean) -> Unit,
+    compact: Boolean,
+) {
+    val speedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+    val nextSpeed = speedOptions[(speedOptions.indexOf(speed).coerceAtLeast(0) + 1) % speedOptions.size]
+    val pipLabels = listOf("16:9", "4:3", "1:1")
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = if (compact) 14.dp else 20.dp)
+            .padding(bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        SectionLabel("画面", first = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(
+                selected = resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                onClick = { onResizeModeChange(AspectRatioFrameLayout.RESIZE_MODE_FIT) },
+                label = { Text("适应") },
+            )
+            FilterChip(
+                selected = resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+                onClick = { onResizeModeChange(AspectRatioFrameLayout.RESIZE_MODE_ZOOM) },
+                label = { Text("裁剪") },
+            )
+        }
+        ToggleRow("镜像", mirrored, onMirroredChange)
+        SettingRow(
+            title = "小窗比例",
+            value = pipLabels[pipRatioIndex.coerceIn(0, pipLabels.lastIndex)],
+            onClick = { onPipRatioChange((pipRatioIndex + 1) % pipLabels.size) },
+        )
+
+        SectionLabel("播放")
+        SettingRow(
+            title = "播放速度",
+            value = String.format(java.util.Locale.US, "%.2f", speed)
+                .trimEnd('0').trimEnd('.') + "×",
+            onClick = { onSpeedChange(nextSpeed) },
+        )
+        SettingRow(title = "字幕提前 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs - 100) })
+        SettingRow(title = "字幕延后 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs + 100) })
+        SettingRow(
+            title = "字幕延迟归零",
+            value = String.format(java.util.Locale.US, "%+.1f s", videoDelayMs / 1000f),
+            onClick = { onVideoDelayChange(0) },
+        )
+        ToggleRow("后台播放", backgroundPlayback, onBackgroundChange)
+
+        SectionLabel("字幕")
+        SettingRow("字幕样式与偏移", onClick = onOpenStyle)
+        SettingRow("翻译字幕", enabled = hasSubtitles, onClick = onTranslate)
+        SettingRow("导出 SRT", enabled = hasSubtitles, onClick = onExport)
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String, first: Boolean = false) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = if (first) 2.dp else 12.dp, bottom = 2.dp),
+    )
+}
+
+@Composable
+private fun SettingRow(
+    title: String,
+    value: String? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enabled) 0.65f else 0.3f),
+                RoundedCornerShape(10.dp),
+            )
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        if (value != null) {
+            Text(
+                value,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            "›",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                RoundedCornerShape(10.dp),
+            )
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerMoreSheet(
+    speed: Float,
+    onSpeedChange: (Float) -> Unit,
+    videoDelayMs: Int,
+    onVideoDelayChange: (Int) -> Unit,
+    resizeMode: Int,
+    onResizeModeChange: (Int) -> Unit,
+    mirrored: Boolean,
+    onMirroredChange: (Boolean) -> Unit,
+    pipRatioIndex: Int,
+    onPipRatioChange: (Int) -> Unit,
+    hasSubtitles: Boolean,
+    onOpenStyle: () -> Unit,
+    onTranslate: () -> Unit,
+    onExport: () -> Unit,
+    backgroundPlayback: Boolean,
+    onBackgroundChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        scrimColor = Color.Transparent,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+    ) {
+        MoreBody(
+            speed, onSpeedChange, videoDelayMs, onVideoDelayChange,
+            resizeMode, onResizeModeChange, mirrored, onMirroredChange,
+            pipRatioIndex, onPipRatioChange, hasSubtitles,
+            onOpenStyle, onTranslate, onExport,
+            backgroundPlayback, onBackgroundChange,
+            compact = false,
+        )
+    }
+}
+
+/** Landscape: 3/7-wide translucent panel sliding in from the right. */
+@Composable
+private fun PlayerMorePanel(
+    speed: Float,
+    onSpeedChange: (Float) -> Unit,
+    videoDelayMs: Int,
+    onVideoDelayChange: (Int) -> Unit,
+    resizeMode: Int,
+    onResizeModeChange: (Int) -> Unit,
+    mirrored: Boolean,
+    onMirroredChange: (Boolean) -> Unit,
+    pipRatioIndex: Int,
+    onPipRatioChange: (Int) -> Unit,
+    hasSubtitles: Boolean,
+    onOpenStyle: () -> Unit,
+    onTranslate: () -> Unit,
+    onExport: () -> Unit,
+    backgroundPlayback: Boolean,
+    onBackgroundChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        // Kill the Dialog's own dim + system insets: the panel must touch the
+        // screen edges and the video must not get a black fog.
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        DisposableEffect(dialogWindow) {
+            dialogWindow?.let { window ->
+                window.setDimAmount(0f)
+                window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+            }
+            onDispose { }
+        }
+        var shown by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { shown = true }
+        Box(Modifier.fillMaxSize()) {
+            // Transparent click-catcher: no scrim over the video.
+            Box(Modifier.fillMaxSize().clickable { onDismiss() })
+            AnimatedVisibility(
+                visible = shown,
+                // Right half, but the panel itself rises from the bottom edge.
+                enter = slideInVertically(
+                    animationSpec = tween(240),
+                    initialOffsetY = { it },
+                ) + fadeIn(tween(160)),
+                modifier = Modifier.align(Alignment.BottomEnd),
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(0.5f),
+                    color = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp),
+                    tonalElevation = 2.dp,
+                ) {
+                    Column(Modifier.padding(top = 18.dp)) {
+                        Text(
+                            "更多",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        MoreBody(
+                            speed, onSpeedChange, videoDelayMs, onVideoDelayChange,
+                            resizeMode, onResizeModeChange, mirrored, onMirroredChange,
+                            pipRatioIndex, onPipRatioChange, hasSubtitles,
+                            onOpenStyle, onTranslate, onExport,
+                            backgroundPlayback, onBackgroundChange,
+                            compact = true,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

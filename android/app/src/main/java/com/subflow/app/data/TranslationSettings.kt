@@ -29,6 +29,11 @@ class TranslationSettings(context: Context) {
         get() = prefs.getBoolean(KEY_SAVE_KEY, false)
         set(value) = prefs.edit().putBoolean(KEY_SAVE_KEY, value).apply()
 
+    /** Generate subtitles in the target language, or keep the source only. */
+    var generateTranslate: Boolean
+        get() = prefs.getBoolean(KEY_GENERATE_TRANSLATE, true)
+        set(value) = prefs.edit().putBoolean(KEY_GENERATE_TRANSLATE, value).apply()
+
     /** Auto proper-noun extraction costs one extra model call; let the user opt out. */
     var autoGlossary: Boolean
         get() = prefs.getBoolean(KEY_AUTO_GLOSSARY, true)
@@ -69,6 +74,7 @@ class TranslationSettings(context: Context) {
         const val KEY_MODEL = "model"
         const val KEY_SAVE_KEY = "save_key"
         const val KEY_AUTO_GLOSSARY = "auto_glossary"
+        const val KEY_GENERATE_TRANSLATE = "generate_translate"
         const val KEY_API_KEY = "api_key"
     }
 }
