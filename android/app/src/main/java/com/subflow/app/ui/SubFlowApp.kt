@@ -41,6 +41,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.subflow.app.data.GenerationHub
 import com.subflow.app.data.LocalMedia
+import com.subflow.app.data.PlayerStateStore
 import com.subflow.app.data.library.LibraryData
 import com.subflow.app.data.library.LibraryStore
 import com.subflow.app.ui.files.FileBrowserScreen
@@ -555,7 +556,9 @@ fun SubFlowApp() {
             languageSummary = "语言 " + languageName(language) +
                 (if (strongBackgroundAudio) " · 强背景音" else ""),
             subtitleSummary = "悬浮字幕 / 对时 · 样式在播放页",
-            playbackSummary = "批次 4：后台播放 / PiP / 手势",
+            playbackSummary = "后台播放 " +
+                (if (PlayerStateStore(context).backgroundPlayback) "开" else "关") +
+                " · 通知栏/锁屏 · 画中画",
             storageSummary = recentProjects.size.toString() + " 个项目 · 收藏 " +
                 libraryData.favorites.size,
             onOpenAppearance = { go(AppScreen.Appearance) },

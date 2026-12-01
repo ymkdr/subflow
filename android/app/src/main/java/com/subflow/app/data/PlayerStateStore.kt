@@ -19,6 +19,11 @@ class PlayerStateStore(context: Context) {
         get() = prefs.getBoolean("background_playback", false)
         set(value) = prefs.edit().putBoolean("background_playback", value).apply()
 
+    /** Ask for POST_NOTIFICATIONS only once; repeated dialogs feel broken. */
+    var notificationPermissionAsked: Boolean
+        get() = prefs.getBoolean("notification_permission_asked", false)
+        set(value) = prefs.edit().putBoolean("notification_permission_asked", value).apply()
+
     fun setSubtitleDelayMs(uri: String, value: Int) {
         prefs.edit().putInt("delay_$uri", value).apply()
     }

@@ -86,6 +86,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.subflow.app.data.AsrLanguage
 import com.subflow.app.data.ModelSelection
+import com.subflow.app.data.PlayerStateStore
 import com.subflow.app.data.RecognitionSettings
 import com.subflow.app.data.TranslationClient
 import com.subflow.app.data.TranslationPresets
@@ -662,21 +663,40 @@ fun SubtitleSettingsScreen(
 
 @Composable
 fun PlaybackSettingsScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val store = remember { PlayerStateStore(context) }
+    var backgroundPlayback by remember { mutableStateOf(store.backgroundPlayback) }
+
     SettingsPage(title = "播放", onBack = onBack) {
-        Text(
-            "播放相关开关在批次 4 随播放器重写一起提供，先占位，避免又把选项堆回第一层。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("后台播放", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    if (backgroundPlayback) {
+                        "离开 App 或锁屏后继续播放，通知栏/锁屏可控制"
+                    } else {
+                        "离开播放页即暂停"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = backgroundPlayback,
+                onCheckedChange = {
+                    backgroundPlayback = it
+                    store.backgroundPlayback = it
+                },
+            )
+        }
+        Spacer(Modifier.height(18.dp))
+        InfoRow("通知栏 / 锁屏", "播放 · 上一集 / 下一集")
+        InfoRow("画中画小窗", "播放页顶栏")
+        InfoRow("小窗菜单", "上一集 / 暂停 · 播放 / 下一集")
+        InfoRow("手势", "双击暂停 · 左右滑调进度 · 长按 3×")
         Spacer(Modifier.height(14.dp))
-        InfoRow("后台播放（通知/锁屏）", "批次 4 · B04")
-        InfoRow("画中画 PiP", "批次 4 · B08")
-        InfoRow("双击手势 / 单击显隐", "批次 4 · B46")
-        InfoRow("解码器与播放统计", "批次 4 · B36")
-        InfoRow("音频播放", "批次 4 · B53")
-        Spacer(Modifier.height(10.dp))
         Text(
-            "睡眠定时、倍速、锁定这类播放时才会用的控件，放在播放页里，按需呼出；不占设置页。",
+            "倍速、字幕延迟、画面比例在播放页「更多」里调，不占设置页。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
