@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,6 +71,7 @@ fun HomeScreen(
     onCancelRunning: () -> Unit = {},
     recentProjects: List<SavedSubtitleProject> = emptyList(),
     onOpenProject: (SavedSubtitleProject) -> Unit = {},
+    scrollState: ScrollState,
 ) {
     Column(
         modifier = Modifier
@@ -81,7 +83,7 @@ fun HomeScreen(
             )
             .statusBarsPadding()
             .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 24.dp),
     ) {
         Spacer(Modifier.height(56.dp))
