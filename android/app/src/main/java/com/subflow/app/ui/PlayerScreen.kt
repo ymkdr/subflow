@@ -6,13 +6,19 @@ import android.app.PictureInPictureParams
 import android.app.PendingIntent
 import android.app.RemoteAction
 import android.content.ComponentName
+import android.content.ContentValues
 import android.content.Context.AUDIO_SERVICE
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.graphics.drawable.Icon
 import android.media.AudioManager
+import android.media.MediaScannerConnection
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import com.subflow.app.service.PlaybackService
 import android.content.Context
@@ -145,6 +151,11 @@ import com.subflow.app.data.SubtitlePosition
 import com.subflow.app.data.SrtWriter
 import com.subflow.app.data.SubtitleRepository
 import com.subflow.app.data.SubtitleStyle
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -252,6 +263,7 @@ fun PlayerScreen(
     var exportMode by remember { mutableStateOf(style.displayMode) }
     var showExportMode by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
+    val playerViewHolder = remember { mutableStateOf<PlayerView?>(null) }
 
     // B04: the player belongs to PlaybackService, not to this screen. The
     // screen borrows a MediaController so the notification, lock screen and
@@ -606,6 +618,22 @@ fun PlayerScreen(
         if (inPip) runCatching { activity?.setPictureInPictureParams(buildPipParams()) }
     }
 
+    fun captureFrame() {
+        val texture = playerViewHolder.value?.videoSurfaceView as? android.view.TextureView
+        val frame = runCatching { texture?.bitmap }.getOrNull()
+        if (frame == null) {
+            scope.launch { snackbar.showSnackbar("当前画面还没准备好，先播放一下再截图") }
+            return
+        }
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                saveScreenshotToGallery(context, frame, mirrored)
+            }
+            frame.recycle()
+            snackbar.showSnackbar(if (saved) "已保存到相册 Pictures/SubFlow" else "截图保存失败")
+        }
+    }
+
     fun applyAudioSelection(index: Int) {
         val group = audioGroups.getOrNull(index) ?: return
         val params = exoPlayer.trackSelectionParameters.buildUpon()
@@ -646,6 +674,8 @@ fun PlayerScreen(
         textLabels = textLabels,
         textSelection = textSelection,
         onCycleText = ::cycleText,
+        onScreenshot = ::captureFrame,
+        canScreenshot = !isAudioOnly,
     )
 
     val currentCue = remember(cues, lookupPosition) {
@@ -669,6 +699,7 @@ fun PlayerScreen(
                 // transform below, which is why the old "镜像" toggle did nothing.
                 val view = LayoutInflater.from(ctx)
                     .inflate(R.layout.player_view, null) as PlayerView
+                playerViewHolder.value = view
                 view.apply {
                     player = exoPlayer
                     useController = false
@@ -1316,6 +1347,53 @@ fun PlayerScreen(
         )
     }
 }
+/** SF-B41: save the current video frame to Pictures/SubFlow. */
+private fun saveScreenshotToGallery(
+    context: Context,
+    source: Bitmap,
+    mirrored: Boolean,
+): Boolean = runCatching {
+    val bitmap = if (mirrored) {
+        val matrix = Matrix().apply { setScale(-1f, 1f) }
+        Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+    } else {
+        source
+    }
+    val name = "SubFlow_" +
+        SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".png"
+
+    if (Build.VERSION.SDK_INT >= 29) {
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/SubFlow")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: return false
+        resolver.openOutputStream(uri)?.use {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+        } ?: return false
+        values.clear()
+        values.put(MediaStore.Images.Media.IS_PENDING, 0)
+        resolver.update(uri, values, null, null)
+    } else {
+        // API 26-28: app-specific Pictures folder; no gallery write permission.
+        val dir = File(
+            context.getExternalFilesDir(Environment.DIRECTORY_PICTURES),
+            "SubFlow",
+        ).apply { mkdirs() }
+        val file = File(dir, name)
+        FileOutputStream(file).use {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf("image/png"), null)
+    }
+    if (bitmap !== source) bitmap.recycle()
+    true
+}.getOrDefault(false)
+
 private fun trackLabel(format: Format, fallback: String): String {
     format.label?.takeIf { it.isNotBlank() }?.let { return it }
     val language = format.language?.lowercase()?.substringBefore('-')
@@ -1338,6 +1416,8 @@ private data class TrackUi(
     val textLabels: List<String>,
     val textSelection: Int,
     val onCycleText: () -> Unit,
+    val onScreenshot: () -> Unit,
+    val canScreenshot: Boolean,
 )
 
 /** One playlist entry with a title so the notification / lock screen can show it. */
@@ -1438,6 +1518,9 @@ private fun MoreBody(
                 },
                 onClick = tracks.onCycleText,
             )
+        }
+        if (tracks.canScreenshot) {
+            SettingRow(title = "截图当前画面", onClick = tracks.onScreenshot)
         }
         SettingRow(title = "字幕提前 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs - 100) })
         SettingRow(title = "字幕延后 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs + 100) })

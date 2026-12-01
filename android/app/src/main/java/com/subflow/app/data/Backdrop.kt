@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 
 /**
  * SF-B58 custom backdrop: a user image (static or animated) behind the app.
@@ -19,34 +22,191 @@ data class BackdropState(
     val active: Boolean get() = uri != null
 }
 
+/** One saved wallpaper in the in-app gallery. */
+data class BackdropEntry(
+    val id: String,
+    val name: String,
+    val path: String,
+    val dark: Boolean,
+    val addedAt: Long,
+)
+
 object BackdropHub {
     val state = MutableStateFlow(BackdropState())
 }
 
-class BackdropSettings(context: Context) {
+/**
+ * Wallpapers live in filesDir/backdrops; the selection is small JSON in prefs.
+ * Earlier builds kept a single file in filesDir/backdrop_custom, which is
+ * migrated into the gallery on first read so existing users keep their image.
+ */
+class BackdropSettings(private val context: Context) {
     private val prefs = context.getSharedPreferences("subflow_backdrop", Context.MODE_PRIVATE)
+    private val dir = File(context.filesDir, "backdrops")
 
-    fun state(): BackdropState = BackdropState(
-        uri = prefs.getString(KEY_URI, null),
-        blur = prefs.getFloat(KEY_BLUR, 10f),
-        dark = prefs.getBoolean(KEY_DARK, true),
-    )
+    fun entries(): List<BackdropEntry> {
+        ensureMigrated()
+        return loadEntries().filter { File(it.path).isFile }
+    }
+
+    fun state(): BackdropState {
+        val list = entries()
+        val activeId = prefs.getString(KEY_ACTIVE, null)
+        val active = list.firstOrNull { it.id == activeId }
+        return BackdropState(
+            uri = active?.path ?: prefs.getString(KEY_URI, null),
+            blur = prefs.getFloat(KEY_BLUR, 10f),
+            dark = active?.dark ?: prefs.getBoolean(KEY_DARK, true),
+        )
+    }
+
+    /** Copies the picked image into the app and makes it the active wallpaper. */
+    fun import(uri: Uri, displayName: String): BackdropEntry? {
+        ensureMigrated()
+        val current = loadEntries()
+        if (current.size >= MAX_ENTRIES) return null
+        dir.mkdirs()
+
+        val extension = extensionFor(uri, displayName)
+        val id = "wall_" + System.currentTimeMillis()
+        val file = File(dir, id + "." + extension)
+        val copied = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                file.outputStream().use { output -> input.copyTo(output) }
+            } != null && file.length() > 0L
+        }.getOrDefault(false)
+        if (!copied) {
+            file.delete()
+            return null
+        }
+
+        val entry = BackdropEntry(
+            id = id,
+            name = displayName.ifBlank { "壁纸" },
+            path = file.absolutePath,
+            dark = ImageTone.isDark(context, Uri.fromFile(file)),
+            addedAt = System.currentTimeMillis(),
+        )
+        saveEntries(current + entry)
+        activate(entry)
+        return entry
+    }
+
+    fun activate(entry: BackdropEntry) {
+        prefs.edit()
+            .putString(KEY_ACTIVE, entry.id)
+            .putBoolean(KEY_DARK, entry.dark)
+            .apply()
+        BackdropHub.state.value = BackdropState(
+            uri = entry.path,
+            blur = prefs.getFloat(KEY_BLUR, 10f),
+            dark = entry.dark,
+        )
+    }
 
     fun update(state: BackdropState) {
         prefs.edit()
-            .putString(KEY_URI, state.uri)
             .putFloat(KEY_BLUR, state.blur)
             .putBoolean(KEY_DARK, state.dark)
             .apply()
         BackdropHub.state.value = state
     }
 
-    fun clear() = update(BackdropState())
+    /** Turns the backdrop off but keeps every saved wallpaper. */
+    fun clear() {
+        prefs.edit().remove(KEY_ACTIVE).remove(KEY_URI).apply()
+        BackdropHub.state.value = BackdropState(blur = prefs.getFloat(KEY_BLUR, 10f))
+    }
+
+    fun remove(entry: BackdropEntry) {
+        val remaining = loadEntries().filterNot { it.id == entry.id }
+        saveEntries(remaining)
+        File(entry.path).delete()
+        if (prefs.getString(KEY_ACTIVE, null) == entry.id) {
+            val next = remaining.firstOrNull()
+            if (next != null) {
+                activate(next)
+            } else {
+                clear()
+            }
+        }
+    }
+
+    private fun loadEntries(): List<BackdropEntry> = runCatching {
+        val raw = prefs.getString(KEY_ENTRIES, null) ?: return emptyList()
+        val array = JSONArray(raw)
+        (0 until array.length()).mapNotNull { index ->
+            val o = array.optJSONObject(index) ?: return@mapNotNull null
+            BackdropEntry(
+                id = o.optString("id"),
+                name = o.optString("name"),
+                path = o.optString("path"),
+                dark = o.optBoolean("dark", true),
+                addedAt = o.optLong("addedAt"),
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    private fun saveEntries(entries: List<BackdropEntry>) {
+        val array = JSONArray()
+        entries.forEach { entry ->
+            array.put(
+                JSONObject()
+                    .put("id", entry.id)
+                    .put("name", entry.name)
+                    .put("path", entry.path)
+                    .put("dark", entry.dark)
+                    .put("addedAt", entry.addedAt),
+            )
+        }
+        prefs.edit().putString(KEY_ENTRIES, array.toString()).apply()
+    }
+
+    private fun ensureMigrated() {
+        if (prefs.contains(KEY_ENTRIES)) return
+        val legacy = prefs.getString(KEY_URI, null) ?: run {
+            prefs.edit().putString(KEY_ENTRIES, "[]").apply()
+            return
+        }
+        val path = runCatching { Uri.parse(legacy).path }.getOrNull()
+        val file = path?.let { File(it) }
+        if (file == null || !file.isFile) {
+            prefs.edit().putString(KEY_ENTRIES, "[]").apply()
+            return
+        }
+        val entry = BackdropEntry(
+            id = "legacy",
+            name = "我的壁纸",
+            path = file.absolutePath,
+            dark = prefs.getBoolean(KEY_DARK, true),
+            addedAt = file.lastModified(),
+        )
+        saveEntries(listOf(entry))
+        prefs.edit().putString(KEY_ACTIVE, entry.id).apply()
+    }
+
+    private fun extensionFor(uri: Uri, name: String): String {
+        val fromName = name.substringAfterLast('.', "").lowercase()
+        if (fromName in IMAGE_EXTENSIONS) return fromName
+        val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
+        return when {
+            mime.contains("gif") -> "gif"
+            mime.contains("webp") -> "webp"
+            mime.contains("png") -> "png"
+            mime.contains("bmp") -> "bmp"
+            mime.contains("jpeg") || mime.contains("jpg") -> "jpg"
+            else -> "img"
+        }
+    }
 
     private companion object {
         const val KEY_URI = "uri"
         const val KEY_BLUR = "blur"
         const val KEY_DARK = "dark"
+        const val KEY_ENTRIES = "entries"
+        const val KEY_ACTIVE = "active_id"
+        const val MAX_ENTRIES = 20
+        val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp")
     }
 }
 
