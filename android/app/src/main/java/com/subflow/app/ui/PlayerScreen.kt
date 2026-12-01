@@ -18,6 +18,7 @@ import com.subflow.app.service.PlaybackService
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.view.LayoutInflater
 import android.net.Uri
 import android.util.Rational
 import androidx.activity.compose.BackHandler
@@ -123,6 +124,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.media3.ui.PlayerView
 import com.google.common.util.concurrent.MoreExecutors
+import com.subflow.app.R
 import com.subflow.app.data.LoadedSubtitle
 import com.subflow.app.data.LocalMedia
 import com.subflow.app.data.MediaLibrary
@@ -566,7 +568,12 @@ fun PlayerScreen(
     ) {
         AndroidView(
             factory = { ctx ->
-                PlayerView(ctx).apply {
+                // Inflated from XML because the surface type (TextureView) is a
+                // constructor attribute; a SurfaceView ignores the mirror
+                // transform below, which is why the old "镜像" toggle did nothing.
+                val view = LayoutInflater.from(ctx)
+                    .inflate(R.layout.player_view, null) as PlayerView
+                view.apply {
                     player = exoPlayer
                     useController = false
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
