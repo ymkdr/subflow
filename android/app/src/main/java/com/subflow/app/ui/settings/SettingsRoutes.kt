@@ -3,6 +3,7 @@ package com.subflow.app.ui.settings
 import com.subflow.app.ui.components.appCard
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
@@ -23,10 +25,12 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Layers
@@ -36,6 +40,7 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.WbSunny
+import com.subflow.app.data.BackdropEntry
 import com.subflow.app.data.BackdropHub
 import com.subflow.app.data.BackdropSettings
 import com.subflow.app.data.ImageTone
@@ -48,6 +53,7 @@ import com.subflow.app.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.background
 import kotlinx.coroutines.withContext
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -78,6 +84,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -274,6 +281,9 @@ fun AppearanceSettingsScreen(
         var imageGranted by remember { mutableStateOf(MediaLibrary.hasImagePermission(context)) }
         var images by remember { mutableStateOf<List<LocalImage>>(emptyList()) }
         var loadingImages by remember { mutableStateOf(false) }
+        var savedEntries by remember { mutableStateOf(store.entries()) }
+        var pendingDelete by remember { mutableStateOf<BackdropEntry?>(null) }
+        var addFailed by remember { mutableStateOf(false) }
         val imagePermission = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestMultiplePermissions(),
         ) { result -> imageGranted = result.values.all { it } }
@@ -287,21 +297,70 @@ fun AppearanceSettingsScreen(
         }
 
         Text(
-            "支持静态图片和 GIF/动态 WebP。跟随系统时按图片明暗自动选深浅文字；也可以在上面手动选深色/浅色，始终加遮罩保证可读。",
+            "支持静态图片和 GIF/动态 WebP。可以保存多张，点缩略图切换；图片会复制进 App，换掉相册原图也不影响。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { showPicker = true }) {
-                Text(if (backdrop.active) "更换背景" else "选择背景图片")
+            OutlinedButton(onClick = {
+                addFailed = false
+                showPicker = true
+            }) {
+                Text("添加壁纸")
             }
             if (backdrop.active) {
-                TextButton(onClick = { store.clear() }) { Text("移除") }
+                OutlinedButton(onClick = { store.clear() }) { Text("关闭背景") }
             }
         }
+
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "我的壁纸" + if (savedEntries.isEmpty()) "" else " · " + savedEntries.size,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(6.dp))
+        if (savedEntries.isEmpty()) {
+            Text(
+                "还没有保存的壁纸。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                savedEntries.chunked(3).forEach { rowEntries ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        rowEntries.forEach { entry ->
+                            WallpaperTile(
+                                entry = entry,
+                                active = backdrop.uri == entry.path,
+                                onActivate = {
+                                    store.activate(entry)
+                                    savedEntries = store.entries()
+                                },
+                                onDelete = { pendingDelete = entry },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(3 - rowEntries.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+        if (addFailed) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "没保存成功：最多 20 张，或这张图片读不出来。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
         if (backdrop.active) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
                 "模糊 " + backdrop.blur.toInt() + " dp",
                 style = MaterialTheme.typography.bodySmall,
@@ -321,7 +380,7 @@ fun AppearanceSettingsScreen(
                     Text("选择背景图片", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "只在本机读取相册，不经过系统文件管理器；选中后会复制一份到 App 内，换掉相册原图也不影响。",
+                        "只在本机读取相册，不经过系统文件管理器；选中的图片会加入「我的壁纸」，不会覆盖已有的。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -355,28 +414,15 @@ fun AppearanceSettingsScreen(
                                         .background(MaterialTheme.colorScheme.surfaceVariant)
                                         .clickable {
                                             scope.launch {
-                                                val target = File(context.filesDir, "backdrop_custom")
-                                                val copied = withContext(Dispatchers.IO) {
-                                                    runCatching {
-                                                        context.contentResolver
-                                                            .openInputStream(image.uri)?.use { input ->
-                                                                target.outputStream().use { output ->
-                                                                    input.copyTo(output)
-                                                                }
-                                                            } != null
-                                                    }.getOrDefault(false)
+                                                val added = withContext(Dispatchers.IO) {
+                                                    store.import(image.uri, image.name)
                                                 }
-                                                if (copied) {
-                                                    val dark = withContext(Dispatchers.IO) {
-                                                        ImageTone.isDark(context, android.net.Uri.fromFile(target))
-                                                    }
-                                                    store.update(
-                                                        store.state().copy(
-                                                            uri = android.net.Uri.fromFile(target).toString(),
-                                                            dark = dark,
-                                                        ),
-                                                    )
+                                                if (added != null) {
+                                                    savedEntries = store.entries()
+                                                    addFailed = false
                                                     showPicker = false
+                                                } else {
+                                                    addFailed = true
                                                 }
                                             }
                                         },
@@ -394,6 +440,87 @@ fun AppearanceSettingsScreen(
                     }
                 }
             }
+        }
+
+    pendingDelete?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除这张壁纸？") },
+            text = { Text("只删除 App 内保存的副本，不影响相册原图。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    store.remove(entry)
+                    savedEntries = store.entries()
+                    pendingDelete = null
+                }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+            },
+        )
+    }
+}
+}
+
+@Composable
+private fun WallpaperTile(
+    entry: BackdropEntry,
+    active: Boolean,
+    onActivate: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val imageLoader = rememberAppImageLoader()
+    Box(
+        modifier = modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable { onActivate() }
+            .then(
+                if (active) {
+                    Modifier.border(
+                        2.dp,
+                        MaterialTheme.colorScheme.primary,
+                        RoundedCornerShape(10.dp),
+                    )
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
+        AsyncImage(
+            model = entry.path,
+            imageLoader = imageLoader,
+            contentDescription = entry.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        IconButton(
+            onClick = onDelete,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .size(48.dp)
+                .background(Color.Black.copy(alpha = 0.28f), CircleShape),
+        ) {
+            Icon(
+                Icons.Filled.Close,
+                contentDescription = "删除壁纸",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        if (active) {
+            Text(
+                "使用中",
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
         }
     }
 }
