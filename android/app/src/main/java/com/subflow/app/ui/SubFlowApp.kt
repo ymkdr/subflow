@@ -158,6 +158,14 @@ fun SubFlowApp() {
     // Batch 1 library seam: history/favorites/playlists live here, UI comes later.
     val libraryStore = remember { LibraryStore(context) }
     var libraryData by remember { mutableStateOf<LibraryData>(libraryStore.load()) }
+
+    // Every way into the player (home project card, library, file browser,
+    // notification intent) must land in the watch history. Recording at the
+    // call sites was easy to miss, so the screen itself is the source of truth.
+    LaunchedEffect(screen) {
+        val player = screen as? AppScreen.Player ?: return@LaunchedEffect
+        libraryData = libraryStore.recordOpen(player.uri.toString(), player.name)
+    }
     val appearanceSettings = remember { AppearanceSettings(context) }
     val themeMode by ThemeHub.mode.collectAsState()
     var generateTranslate by remember { mutableStateOf(translationSettings.generateTranslate) }

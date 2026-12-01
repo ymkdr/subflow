@@ -113,8 +113,14 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import android.view.WindowManager
+import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -180,6 +186,15 @@ fun PlayerScreen(
     // Which video the sibling list was loaded for; the player must not start a
     // new item before its queue is known or next/prev would point at old files.
     var queueLoadedFor by remember { mutableStateOf<String?>(null) }
+    // SF-B31: selectable embedded tracks.
+    var audioGroups by remember { mutableStateOf<List<TrackGroup>>(emptyList()) }
+    var audioLabels by remember { mutableStateOf<List<String>>(emptyList()) }
+    var audioSelection by remember { mutableIntStateOf(0) }
+    var textGroups by remember { mutableStateOf<List<TrackGroup>>(emptyList()) }
+    var textLabels by remember { mutableStateOf<List<String>>(emptyList()) }
+    var textSelection by remember { mutableIntStateOf(0) }
+    var embeddedText by remember { mutableStateOf("") }
+    var embeddedSelected by remember { mutableStateOf(false) }
     var pipRatioIndex by remember { mutableIntStateOf(0) }
     var showMore by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
@@ -331,6 +346,35 @@ fun PlayerScreen(
                     }
                 }
             }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                val audio = tracks.groups.filter {
+                    it.type == C.TRACK_TYPE_AUDIO && it.isSupported
+                }
+                audioGroups = audio.map { it.mediaTrackGroup }
+                audioLabels = audio.mapIndexed { index, group ->
+                    trackLabel(group.getTrackFormat(0), "音轨 " + (index + 1))
+                }
+                audioSelection = audio.indexOfFirst { it.isSelected }.coerceAtLeast(0)
+
+                val text = tracks.groups.filter {
+                    it.type == C.TRACK_TYPE_TEXT && it.isSupported
+                }
+                textGroups = text.map { it.mediaTrackGroup }
+                textLabels = text.mapIndexed { index, group ->
+                    trackLabel(group.getTrackFormat(0), "字幕 " + (index + 1))
+                }
+                textSelection = text.indexOfFirst { it.isSelected } + 1
+                embeddedSelected = text.any { it.isSelected }
+            }
+
+            override fun onCues(cueGroup: CueGroup) {
+                // Render embedded text tracks through our own overlay: PlayerView's
+                // subtitle view would be mirrored together with the video.
+                embeddedText = cueGroup.cues
+                    .joinToString("\n") { it.text?.toString().orEmpty() }
+                    .trim()
+            }
         }
         exoPlayer.addListener(listener)
         onDispose { exoPlayer.removeListener(listener) }
@@ -409,8 +453,13 @@ fun PlayerScreen(
             positionMs = exoPlayer.currentPosition
             durationMs = exoPlayer.duration.coerceAtLeast(0L)
             isPlaying = exoPlayer.isPlaying
-            // An audio file reports a zero-sized video surface.
-            isAudioOnly = durationMs > 0L && exoPlayer.videoSize.height == 0
+            // Do not use videoSize here: with a MediaController it stays 0 until
+            // the first frame, which made every video flash the audio placeholder
+            // (and the first video sit on a black screen). Track types are the
+            // reliable signal; until tracks are known, assume video.
+            val tracks = exoPlayer.currentTracks
+            val hasVideoTrack = tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
+            isAudioOnly = durationMs > 0L && tracks.groups.isNotEmpty() && !hasVideoTrack
             val nowPip = activity?.isInPictureInPictureMode == true
             if (nowPip != inPip) {
                 inPip = nowPip
@@ -557,8 +606,55 @@ fun PlayerScreen(
         if (inPip) runCatching { activity?.setPictureInPictureParams(buildPipParams()) }
     }
 
+    fun applyAudioSelection(index: Int) {
+        val group = audioGroups.getOrNull(index) ?: return
+        val params = exoPlayer.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            .setOverrideForType(TrackSelectionOverride(group, 0))
+            .build()
+        runCatching { exoPlayer.trackSelectionParameters = params }
+    }
+
+    fun cycleAudio() {
+        if (audioGroups.size < 2) return
+        applyAudioSelection((audioSelection + 1) % audioGroups.size)
+    }
+
+    fun applyTextSelection(selection: Int) {
+        val builder = exoPlayer.trackSelectionParameters.buildUpon()
+        if (selection <= 0) {
+            builder.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            val group = textGroups.getOrNull(selection - 1) ?: return
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setOverrideForType(TrackSelectionOverride(group, 0))
+        }
+        runCatching { exoPlayer.trackSelectionParameters = builder.build() }
+    }
+
+    fun cycleText() {
+        val options = textGroups.size + 1
+        if (options < 2) return
+        applyTextSelection((textSelection + 1) % options)
+    }
+
+    val trackUi = TrackUi(
+        audioLabels = audioLabels,
+        audioSelection = audioSelection,
+        onCycleAudio = ::cycleAudio,
+        textLabels = textLabels,
+        textSelection = textSelection,
+        onCycleText = ::cycleText,
+    )
+
     val currentCue = remember(cues, lookupPosition) {
         SubtitleParser.findCue(cues, lookupPosition)
+    }
+    val overlayCue = if (embeddedSelected) {
+        embeddedText.takeIf { it.isNotBlank() }?.let { SubtitleCue(0L, Long.MAX_VALUE, it) }
+    } else {
+        currentCue
     }
 
     Box(
@@ -579,6 +675,9 @@ fun PlayerScreen(
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    // Embedded subtitles are drawn by SubtitleOverlay (not
+                    // mirrored); hide the PlayerView copy to avoid doubles.
+                    subtitleView?.visibility = android.view.View.GONE
                 }
             },
             update = {
@@ -619,7 +718,7 @@ fun PlayerScreen(
         }
 
         SubtitleOverlay(
-            cue = currentCue,
+            cue = overlayCue,
             style = style,
             modifier = Modifier
                 .align(
@@ -1052,6 +1151,7 @@ fun PlayerScreen(
             PlayerMorePanel(
                 speed = speed,
                 onSpeedChange = { speed = it },
+                tracks = trackUi,
                 videoDelayMs = videoDelayMs,
                 onVideoDelayChange = {
                     videoDelayMs = it
@@ -1078,6 +1178,7 @@ fun PlayerScreen(
         PlayerMoreSheet(
             speed = speed,
             onSpeedChange = { speed = it },
+            tracks = trackUi,
             videoDelayMs = videoDelayMs,
             onVideoDelayChange = {
                 videoDelayMs = it
@@ -1215,6 +1316,30 @@ fun PlayerScreen(
         )
     }
 }
+private fun trackLabel(format: Format, fallback: String): String {
+    format.label?.takeIf { it.isNotBlank() }?.let { return it }
+    val language = format.language?.lowercase()?.substringBefore('-')
+    return when (language) {
+        "zh", "chi", "zho", "cmn" -> "中文"
+        "ja", "jpn" -> "日语"
+        "en", "eng" -> "英语"
+        "ko", "kor" -> "韩语"
+        "yue" -> "粤语"
+        null, "", "und" -> fallback
+        else -> language
+    }
+}
+
+/** Embedded audio/text track choices shown as cycling rows in the more panel. */
+private data class TrackUi(
+    val audioLabels: List<String>,
+    val audioSelection: Int,
+    val onCycleAudio: () -> Unit,
+    val textLabels: List<String>,
+    val textSelection: Int,
+    val onCycleText: () -> Unit,
+)
+
 /** One playlist entry with a title so the notification / lock screen can show it. */
 private fun playbackMediaItem(uri: Uri, title: String): MediaItem =
     MediaItem.Builder()
@@ -1240,6 +1365,7 @@ private fun formatPlayerTime(ms: Long): String {
 private fun MoreBody(
     speed: Float,
     onSpeedChange: (Float) -> Unit,
+    tracks: TrackUi,
     videoDelayMs: Int,
     onVideoDelayChange: (Int) -> Unit,
     resizeMode: Int,
@@ -1295,6 +1421,24 @@ private fun MoreBody(
                 .trimEnd('0').trimEnd('.') + "×",
             onClick = { onSpeedChange(nextSpeed) },
         )
+        if (tracks.audioLabels.size > 1) {
+            SettingRow(
+                title = "音轨",
+                value = tracks.audioLabels.getOrElse(tracks.audioSelection) { "音轨" },
+                onClick = tracks.onCycleAudio,
+            )
+        }
+        if (tracks.textLabels.isNotEmpty()) {
+            SettingRow(
+                title = "内嵌字幕",
+                value = if (tracks.textSelection <= 0) {
+                    "关"
+                } else {
+                    tracks.textLabels.getOrElse(tracks.textSelection - 1) { "字幕" }
+                },
+                onClick = tracks.onCycleText,
+            )
+        }
         SettingRow(title = "字幕提前 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs - 100) })
         SettingRow(title = "字幕延后 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs + 100) })
         SettingRow(
@@ -1385,6 +1529,7 @@ private fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Un
 private fun PlayerMoreSheet(
     speed: Float,
     onSpeedChange: (Float) -> Unit,
+    tracks: TrackUi,
     videoDelayMs: Int,
     onVideoDelayChange: (Int) -> Unit,
     resizeMode: Int,
@@ -1408,7 +1553,7 @@ private fun PlayerMoreSheet(
         shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
     ) {
         MoreBody(
-            speed, onSpeedChange, videoDelayMs, onVideoDelayChange,
+            speed, onSpeedChange, tracks, videoDelayMs, onVideoDelayChange,
             resizeMode, onResizeModeChange, mirrored, onMirroredChange,
             pipRatioIndex, onPipRatioChange, hasSubtitles,
             onOpenStyle, onTranslate, onExport,
@@ -1423,6 +1568,7 @@ private fun PlayerMoreSheet(
 private fun PlayerMorePanel(
     speed: Float,
     onSpeedChange: (Float) -> Unit,
+    tracks: TrackUi,
     videoDelayMs: Int,
     onVideoDelayChange: (Int) -> Unit,
     resizeMode: Int,
@@ -1486,7 +1632,7 @@ private fun PlayerMorePanel(
                         )
                         Spacer(Modifier.height(6.dp))
                         MoreBody(
-                            speed, onSpeedChange, videoDelayMs, onVideoDelayChange,
+                            speed, onSpeedChange, tracks, videoDelayMs, onVideoDelayChange,
                             resizeMode, onResizeModeChange, mirrored, onMirroredChange,
                             pipRatioIndex, onPipRatioChange, hasSubtitles,
                             onOpenStyle, onTranslate, onExport,
