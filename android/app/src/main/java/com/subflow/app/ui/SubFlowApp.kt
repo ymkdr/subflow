@@ -1,8 +1,11 @@
 package com.subflow.app.ui
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -34,6 +37,15 @@ import com.subflow.app.data.SubtitleProjectStore
 import com.subflow.app.data.SubtitleRepository
 import com.subflow.app.data.VadMode
 
+private fun Context.findActivity(): Activity? {
+    var current: Context = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return current as? Activity
+}
+
 private enum class PickMode { PLAY, GENERATE }
 
 private sealed interface AppScreen {
@@ -56,7 +68,7 @@ private sealed interface AppScreen {
 @Composable
 fun SubFlowApp() {
     val context = LocalContext.current
-    val activity = context as? Activity
+    val activity = context.findActivity()
     val initialUri = activity?.intent?.data
     val initialName = initialUri?.let {
         SubtitleRepository.displayName(context, it) ?: "本地视频"
@@ -92,6 +104,21 @@ fun SubFlowApp() {
     fun go(target: AppScreen, forward: Boolean = true) {
         navForward = forward
         screen = target
+    }
+
+    // Double-back to leave the app: the first system back on Home shows a hint,
+    // the second one within 2 seconds finishes the activity. Without this a
+    // single edge-swipe on Home dropped the user straight to the launcher.
+    var lastHomeBackAt by remember { mutableStateOf(0L) }
+    BackHandler(enabled = screen is AppScreen.Home) {
+        val now = System.currentTimeMillis()
+        val armed = now - lastHomeBackAt <= 2_000L
+        if (armed) {
+            activity?.finish()
+        } else {
+            lastHomeBackAt = now
+            Toast.makeText(context, "再返回一次退出", Toast.LENGTH_SHORT).show()
+        }
     }
 
     // ACTION_GET_CONTENT instead of OPEN_DOCUMENT: some vendor "Files" apps
