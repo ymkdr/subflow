@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Button
@@ -62,6 +63,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenOverlay: () -> Unit = {},
     onOpenModels: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val settings = remember { TranslationSettings(context) }
@@ -319,6 +321,34 @@ fun SettingsScreen(
                     color = if (messageIsError) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            Spacer(Modifier.height(22.dp))
+            Text("关于", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
+                    .clickable { onOpenAbout() }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Filled.Info,
+                    contentDescription = null,
+                    tint = Color(0xFF8AB4FF),
+                )
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text("关于与许可", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "隐私说明、第三方开源许可、版本",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text("进入", style = MaterialTheme.typography.labelMedium, color = Color(0xFF8AB4FF))
             }
             Spacer(Modifier.height(28.dp))
         }

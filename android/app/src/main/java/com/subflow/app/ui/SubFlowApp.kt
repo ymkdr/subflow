@@ -61,6 +61,7 @@ private sealed interface AppScreen {
     data object Overlay : AppScreen
     data object Capture : AppScreen
     data object Models : AppScreen
+    data object About : AppScreen
     data class Picker(val mode: PickMode) : AppScreen
     data class Result(val name: String, val cues: List<SubtitleCue>) : AppScreen
 }
@@ -246,6 +247,7 @@ fun SubFlowApp() {
             screen is AppScreen.Overlay ||
             screen is AppScreen.Capture ||
             screen is AppScreen.Models ||
+            screen is AppScreen.About ||
             screen is AppScreen.Generate ||
             screen is AppScreen.Result ||
             screen is AppScreen.Picker,
@@ -253,6 +255,7 @@ fun SubFlowApp() {
         when (screen) {
             is AppScreen.Overlay -> go(overlayBackTo, forward = false)
             is AppScreen.Models -> go(AppScreen.Settings, forward = false)
+            is AppScreen.About -> go(AppScreen.Settings, forward = false)
             is AppScreen.Generate -> {
                 // Leaving the progress screen should not cancel the foreground job;
                 // it keeps running and can be reopened from the notification.
@@ -378,9 +381,13 @@ fun SubFlowApp() {
                 go(AppScreen.Overlay)
             },
             onOpenModels = { go(AppScreen.Models) },
+            onOpenAbout = { go(AppScreen.About) },
         )
         AppScreen.Overlay -> OverlayScreen(onBack = { go(overlayBackTo, forward = false) })
         AppScreen.Models -> ModelManagementScreen(
+            onBack = { go(AppScreen.Settings, forward = false) },
+        )
+        AppScreen.About -> AboutScreen(
             onBack = { go(AppScreen.Settings, forward = false) },
         )
         AppScreen.Capture -> CaptureScreen(
