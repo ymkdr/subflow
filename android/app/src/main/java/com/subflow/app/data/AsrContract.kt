@@ -70,6 +70,13 @@ data class AsrRequest(
     val resume: AsrResume? = null,
     /** Called after each chunk with all segments so far, for checkpointing. */
     val onCheckpoint: (doneChunks: Int, segments: List<AsrSegment>) -> Unit = { _, _ -> },
+    /**
+     * Checked between chunks. Native decode cannot be interrupted, so the
+     * engine must finish the current chunk and then stop instead of having
+     * its recognizer released mid-decode (that caused a native crash on
+     * 2026-12-01 when the user cancelled during ASR).
+     */
+    val shouldStop: () -> Boolean = { false },
 )
 
 data class AsrResult(

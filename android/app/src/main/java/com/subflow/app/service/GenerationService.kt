@@ -111,6 +111,7 @@ class GenerationService : Service() {
         var engine: AsrEngine? = null
         var wav: File? = null
         try {
+            val jobContext = currentCoroutineContext()
             val recognition = RecognitionSettings(applicationContext)
             val language = recognition.language
             val vadMode = recognition.vadMode
@@ -164,11 +165,10 @@ class GenerationService : Service() {
                         target.outputStream().use { output -> input.copyTo(output) }
                     } ?: error("无法读取音频文件")
                 } else {
-                    val serviceContext = currentCoroutineContext()
                     AudioExtractor.extract(
                         applicationContext, uri, target,
                         onProgress = { p -> publish("提取音轨…", 0.05f + p * 0.2f) },
-                        shouldStop = { !serviceContext.isActive },
+                        shouldStop = { !jobContext.isActive },
                     )
                 }
             }
@@ -192,6 +192,7 @@ class GenerationService : Service() {
                     language = language,
                     onProgress = { p -> publish("识别语音（本地）…", 0.3f + p * 0.5f) },
                     resume = resume,
+                    shouldStop = { !jobContext.isActive },
                     onCheckpoint = { done, segments ->
                         GenerationStore.save(
                             applicationContext,
@@ -307,10 +308,14 @@ class GenerationService : Service() {
 
     private fun cancelWork(note: String) {
         job?.cancel()
-        // Native decode may still be running; release as soon as it returns and
-        // also here, so an interrupted job does not keep the model in memory.
-        releaseEngine()
-        releaseWakeLock()
+        // Do NOT release the engine here: a blocking native decode may still be
+        // running and freeing the recognizer under it caused a native crash
+        // (tombstone 2026-12-01, sherpa OfflineRecognizer.decode). The job's
+        // finally block releases it after the current chunk returns.
+        if (job?.isActive != true) {
+            releaseEngine()
+            releaseWakeLock()
+        }
         GenerationHub.publish(GenerationStatus.Failed(note))
         stopForegroundCompat()
         stopSelf()
@@ -396,8 +401,12 @@ class GenerationService : Service() {
 
     override fun onDestroy() {
         job?.cancel()
-        releaseEngine()
-        releaseWakeLock()
+        // Same rule as cancelWork: never free native ASR resources while a
+        // blocking decode is still using them.
+        if (job?.isActive != true) {
+            releaseEngine()
+            releaseWakeLock()
+        }
         scope.cancel()
         super.onDestroy()
     }
