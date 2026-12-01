@@ -13,3 +13,17 @@ sherpa-onnx
 Copyright (c) 2023-2026 Xiaomi Corporation and contributors
 Licensed under the Apache License 2.0.
 https://github.com/k2-fsa/sherpa-onnx
+
+FFmpegKit (ffmpeg-kit-min 8.1.7, dev.ffmpegkit-maintained)
+Copyright (c) 2018-2024 ARTHENICA LTD and contributors
+Licensed under the GNU Lesser General Public License v3.0 (LGPL-3.0).
+https://github.com/arthenica/ffmpeg-kit
+
+FFmpeg
+Copyright (c) 2000-2024 FFmpeg developers
+Licensed under the GNU Lesser General Public License v2.1 or later (LGPL-2.1-or-later).
+https://ffmpeg.org
+
+The FFmpegKit AAR is dynamically loaded for audio extraction only. It can be
+replaced with a compatible build; source and build instructions are available
+at the URLs above and in third_party/README.md.

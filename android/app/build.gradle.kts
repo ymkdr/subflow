@@ -60,6 +60,13 @@ kotlin {
     }
 }
 
+// ffmpeg-kit-min is archived under <repo>/third_party. Resolve through the
+// canonical path so the C:\subflow junction build finds the same file.
+// toRealPath() resolves the C:\subflow junction; canonicalFile does not.
+val realRepoRoot = rootProject.projectDir.toPath().toRealPath().toFile().parentFile
+val ffmpegAar = realRepoRoot.resolve("third_party/ffmpeg-kit-min-8.1.7.aar")
+check(ffmpegAar.isFile) { "FFmpeg AAR missing: " + ffmpegAar }
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.02.01"))
     implementation("androidx.compose.ui:ui")
@@ -81,6 +88,12 @@ dependencies {
     implementation("com.bihe0832.android:lib-sherpa-onnx:8.6.10")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    // SF-502b: FFmpeg for audio extraction (AAC ~310x realtime, AC-3 kept).
+    // LGPL v3; see NOTICE. The AAR needs smart-exception explicitly because
+    // its POM omits the dependency (third_party/README.md).
+    implementation(files(ffmpegAar))
+    implementation("com.arthenica:smart-exception-java:0.2.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

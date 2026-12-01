@@ -733,7 +733,7 @@ subflow/
 | Silero VAD | MIT | 保留声明 |
 | Qwen3 模型 | Apache-2.0 | 保留声明；注意模型卡使用条款 |
 | llama.cpp | MIT | 保留声明 |
-| FFmpeg / ffmpeg-kit-maintained | LGPL-3.0 | 动态链接、可替换、提供源码/获取方式、保留声明；**不要启用 GPL 组件** |
+| FFmpeg / ffmpeg-kit-min 8.1.7（dev.ffmpegkit-maintained） | LGPL-3.0 / FFmpeg LGPL-2.1+ | **已接入 AudioExtractor**（2026-12-01）：动态加载、可替换、提供源码/获取方式、保留 NOTICE；**不要启用 GPL 组件** |
 | libVLC（若使用） | LGPL-2.1 | 动态链接、声明、可替换 |
 | ML Kit | 闭源免费 | 不是开源；F-Droid 构建需移除；遵守 Google 条款 |
 | DeepSeek API | 商业服务条款 | 不构成代码许可证；注意数据/内容政策 |
