@@ -11,7 +11,7 @@
 | 文件 | 大小 | 用途 |
 |---|---|---|
 | **SubFlow-0.4.0-dev-latest.apk** | 131.1 MB | **测试首选**（2026-12-01，轨道 B 前四批）。首次使用需下载模型（中文 78 MB / 多语言 228 MB） |
-| SubFlow-0.4.0-dev-offline-latest.apk | 330.9 MB | 离线版，内置多语言模型（中/日/英/韩/粤）。**仍是 11-30 的旧构建，不含轨道 B 改动**，等回归后重出 |
+| （暂无） | — | 离线版待重建。旧离线包（11-30，不含轨道 B 改动）已归档到 `历史版本/` |
 | （暂无） | — | 发布用未签名包，Phase 3 收尾后再出 |
 
 ## 怎么选
@@ -54,6 +54,7 @@
 | SubFlow-0.3.1-latest-before-phase3.apk | Phase 2 收尾版标准包（SF-307 之前） |
 | SubFlow-0.3.1-offline-latest-before-phase3.apk | Phase 2 收尾版离线包 |
 | SubFlow-0.4.0-dev-20261130-before-trackB.apk | 轨道 B 之前的标准包（2026-11-30） |
+| SubFlow-0.4.0-dev-20261130-offline-before-trackB.apk | 轨道 B 之前的离线包（2026-11-30） |
 | subflow-0.2.1-debug.apk | Phase 0 基线，仅中文 ASR |
 | subflow-0.3.0-debug.apk | 0.3.0 最早构建 |
 | subflow-0.3.0-20261128-debug.apk / -offline-debug.apk | 当日中间构建 |
