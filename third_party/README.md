@@ -1,6 +1,7 @@
 # third_party: FFmpegKit 归档（SF-405）
 
-这个目录只存放**在需要时才接入**的第三方二进制，不参与当前 APK 构建。
+这个目录存放按需接入的第三方二进制。
+**2026-12-01 起，ffmpeg-kit-min 已正式接入音频提取**（FFmpeg 优先、MediaCodec 兜底，见 `AudioExtractor.kt`）。
 
 ## ffmpeg-kit-min-8.1.7.aar
 
@@ -20,11 +21,17 @@
 - 说明 `min` 变体已包含 FFmpeg 原生 AC-3/DTS 解码与解复用，不需要 `full`；
 - 体积：debug APK 87.6 MB → 125.1 MB（含 arm64+x86_64）；release 仅 arm64，预计 **+15 MB 左右**（原生库未压缩存放）。
 
-## 未来接入步骤（SF-405）
+## 接入方式（2026-12-01，SF-502b）
 
-1. `implementation(files("third_party/ffmpeg-kit-min-8.1.7.aar"))` + `implementation("com.arthenica:smart-exception-java:0.2.1")`；
+1. Gradle 通过仓库根的 `third_party/ffmpeg-kit-min-8.1.7.aar` 引入（`toRealPath()` 解析 `C:\subflow` junction），并显式加 `com.arthenica:smart-exception-java:0.2.1`；
 2. `AudioExtractor` 先走 MediaExtractor/MediaCodec，失败（`UnsupportedAudioFormatException`）再走 FFmpeg：
    `FFmpegKit.execute("-i <uri/file> -vn -ac 1 -ar 16000 -f s16le <wav>")`；
 3. 接入进度/取消/30 s 看门狗（FFmpegKit 支持 cancel）；
 4. 用 AC-3 / DTS / AVI 样本回归，并保留现有“手机不支持该音轨”提示作为兜底；
 5. 许可证：随 APK 附 LGPL 文本与源码获取方式（AAR 内已带）。
+## 2026-12-01 实测
+
+- 5:00 AAC（48 kHz 立体声）→ 16 kHz 单声道 WAV：**1.2–1.4 s**（MediaCodec 42.6 s）；
+- 30:00 文件：提取 **6.4–7.4 s**（MediaCodec 150.9 s）；
+- debug APK 121.4 MB（含 arm64+x86_64）；release 60.6 MB（arm64，未签名）；
+- 许可证：LGPL v3（AAR 内 license），NOTICE 已补；接入后保留 MediaCodec 兜底。

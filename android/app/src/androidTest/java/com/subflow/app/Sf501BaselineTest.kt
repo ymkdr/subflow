@@ -20,6 +20,7 @@ import com.subflow.app.service.GenerationService
 import com.subflow.app.service.OverlaySubtitleService
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -56,6 +57,11 @@ class Sf501BaselineTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val outDir: File? get() = context.getExternalFilesDir(null)
+
+    @After
+    fun tearDown() {
+        OverlaySubtitleService.stop(context)
+    }
 
     private class PssSampler(private val intervalMs: Long = 2_000) : Thread("sf501-pss") {
         @Volatile private var running = true
@@ -125,6 +131,12 @@ class Sf501BaselineTest {
             context, Uri.fromFile(video).toString(), language,
         )
         GenerationHub.reset()
+
+        // ColorOS kills instrumentation processes that only have a foreground
+        // service (Cached/nirvana) after ~20 s; a visible overlay window keeps
+        // this process alive for the whole 30-minute run.
+        OverlaySubtitleService.startLive(context)
+        Thread.sleep(800)
 
         val sampler = PssSampler().also { it.start() }
         val cpuBefore = Process.getElapsedCpuTime()

@@ -37,6 +37,26 @@ object AudioExtractor {
         if (output.exists()) output.delete()
         val extractStarted = System.nanoTime()
 
+        // SF-502b: FFmpeg is ~44x faster than MediaCodec on PKC110 (MediaCodec
+        // spends ~76% of the time in per-frame binder hand-offs). Keep
+        // MediaCodec as the fallback for anything FFmpeg cannot open.
+        val ffmpegStarted = System.nanoTime()
+        try {
+            val durationMs = FfmpegAudioExtractor.extract(
+                context, uri, output, onProgress, shouldStop,
+            )
+            Log.i(
+                TAG,
+                "stage=extract engine=ffmpeg totalMs=" + (System.nanoTime() - ffmpegStarted) / 1_000_000 +
+                    " durationMs=" + durationMs + " bytes=" + output.length(),
+            )
+            return Result(output, durationMs)
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            Log.w(TAG, "ffmpeg extraction failed; falling back to MediaCodec", t)
+            runCatching { output.delete() }
+        }
+
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
         var writer: WavWriter? = null
@@ -238,7 +258,7 @@ object AudioExtractor {
             val actualDuration = if (durationUs > 0) durationUs / 1000 else 0L
             Log.i(
                 TAG,
-                "stage=extract totalMs=" + (System.nanoTime() - extractStarted) / 1_000_000 +
+                "stage=extract engine=mediacodec totalMs=" + (System.nanoTime() - extractStarted) / 1_000_000 +
                     " initMs=" + initNanos / 1_000_000 +
                     " inputWaitMs=" + inputWaitNanos / 1_000_000 +
                     " readMs=" + readNanos / 1_000_000 +
