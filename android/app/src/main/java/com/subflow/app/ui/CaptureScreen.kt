@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -405,7 +406,7 @@ fun CaptureScreen(
             if (recording == null) {
                 Button(
                     onClick = { begin() },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp),
                     shape = RoundedCornerShape(14.dp),
                     enabled = status !is CaptureStatus.Finishing,
                 ) { Text("开始录制（需要录屏授权）") }
@@ -416,7 +417,7 @@ fun CaptureScreen(
                         if (liveOverlay) OverlaySubtitleService.stop(context)
                         onStopRequested()
                     },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp),
                     shape = RoundedCornerShape(14.dp),
                 ) {
                     Icon(Icons.Filled.Stop, contentDescription = null)
@@ -426,7 +427,7 @@ fun CaptureScreen(
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = { onBack() },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                     shape = RoundedCornerShape(14.dp),
                 ) { Text("继续录制（回首页）") }
             }

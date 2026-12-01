@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -42,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.subflow.app.data.AsrLanguage
 import com.subflow.app.data.SavedSubtitleProject
@@ -113,7 +115,7 @@ fun HomeScreen(
 
         Button(
             onClick = onPickVideo,
-            modifier = Modifier.fillMaxWidth().height(58.dp),
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 58.dp),
             shape = RoundedCornerShape(14.dp),
         ) {
             Icon(Icons.Filled.PlayArrow, contentDescription = null)
@@ -209,6 +211,7 @@ fun HomeScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
                         .clickable { onOpenProject(project) }
                         .background(Color(0xFF17181C), RoundedCornerShape(10.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -219,7 +222,8 @@ fun HomeScreen(
                             project.name.ifBlank { "视频" },
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White,
-                            maxLines = 1,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             project.cues.size.toString() + " 条字幕 · 已保存",
@@ -256,6 +260,7 @@ fun HomeScreen(
                     selected = language == value,
                     onClick = { onLanguageChange(value) },
                     label = { Text(label) },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 )
             }
         }
@@ -288,7 +293,7 @@ fun HomeScreen(
         Spacer(Modifier.height(10.dp))
         OutlinedButton(
             onClick = onGenerate,
-            modifier = Modifier.fillMaxWidth().height(54.dp),
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 54.dp),
             shape = RoundedCornerShape(14.dp),
         ) {
             Icon(Icons.Filled.AutoAwesome, contentDescription = null)
@@ -314,7 +319,7 @@ fun HomeScreen(
         Spacer(Modifier.height(14.dp))
         OutlinedButton(
             onClick = onCaptureAudio,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
             shape = RoundedCornerShape(12.dp),
         ) {
             Icon(Icons.Filled.GraphicEq, contentDescription = null)
@@ -324,7 +329,7 @@ fun HomeScreen(
         Spacer(Modifier.height(10.dp))
         OutlinedButton(
             onClick = onOpenOverlay,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
             shape = RoundedCornerShape(12.dp),
         ) {
             Icon(Icons.Filled.Layers, contentDescription = null)
