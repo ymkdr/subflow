@@ -1,18 +1,20 @@
 package com.subflow.app.ui
 
+import android.Manifest
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
-import android.content.IntentFilter
+import android.app.RemoteAction
+import android.content.ComponentName
 import android.content.Context.AUDIO_SERVICE
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.media.AudioFocusRequest
+import android.graphics.drawable.Icon
 import android.media.AudioManager
+import android.os.Build
 import androidx.core.content.ContextCompat
-import androidx.media3.session.MediaSession
-import com.subflow.app.MainActivity
+import com.subflow.app.service.PlaybackService
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -111,14 +113,16 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import android.view.WindowManager
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultRenderersFactory
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.media3.ui.PlayerView
+import com.google.common.util.concurrent.MoreExecutors
 import com.subflow.app.data.LoadedSubtitle
 import com.subflow.app.data.LocalMedia
 import com.subflow.app.data.MediaLibrary
@@ -171,6 +175,9 @@ fun PlayerScreen(
     var currentName by remember { mutableStateOf(videoName) }
     var queue by remember { mutableStateOf<List<LocalMedia>>(emptyList()) }
     var queueIndex by remember { mutableIntStateOf(-1) }
+    // Which video the sibling list was loaded for; the player must not start a
+    // new item before its queue is known or next/prev would point at old files.
+    var queueLoadedFor by remember { mutableStateOf<String?>(null) }
     var pipRatioIndex by remember { mutableIntStateOf(0) }
     var showMore by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
@@ -229,77 +236,60 @@ fun PlayerScreen(
     var showExportMode by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
 
-    val renderersFactory = remember(context) {
-        // Some devices expose a broken hardware decoder first; fall back to
-        // another codec instead of failing the whole playback.
-        DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+    // B04: the player belongs to PlaybackService, not to this screen. The
+    // screen borrows a MediaController so the notification, lock screen and
+    // PiP menu all drive the same playback, and leaving the screen no longer
+    // destroys the sound.
+    var controller by remember { mutableStateOf<MediaController?>(null) }
+    var controllerFailed by remember { mutableStateOf(false) }
+    DisposableEffect(context) {
+        val future = MediaController.Builder(
+            context,
+            SessionToken(context, ComponentName(context, PlaybackService::class.java)),
+        ).buildAsync()
+        future.addListener(
+            {
+                runCatching { future.get() }
+                    .onSuccess { controller = it }
+                    .onFailure { controllerFailed = true }
+            },
+            MoreExecutors.directExecutor(),
+        )
+        onDispose { MediaController.releaseFuture(future) }
     }
-
-    val exoPlayer = remember(videoUri, renderersFactory) {
-        ExoPlayer.Builder(context, renderersFactory).build().apply {
-            setMediaItem(MediaItem.fromUri(currentUri))
-            prepare()
-            playWhenReady = true
-        }
-    }
-
-    val mediaSession = remember(exoPlayer) {
-        runCatching {
-            MediaSession.Builder(context, exoPlayer)
-                .setSessionActivity(
-                    PendingIntent.getActivity(
-                        context,
-                        0,
-                        Intent(context, MainActivity::class.java),
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                    ),
+    val exoPlayer = controller
+    if (exoPlayer == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (controllerFailed) {
+                Text(
+                    "播放服务没能启动，请退出后重进播放页。",
+                    color = Color(0xFFD7DCE6),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 32.dp),
                 )
-                .build()
-        }.getOrNull()
-    }
-    DisposableEffect(mediaSession) {
-        onDispose { runCatching { mediaSession?.release() } }
+            }
+        }
+        return
     }
 
-    val focusRequest = remember {
-        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(
-                android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
-                    .build(),
-            )
-            .setWillPauseWhenDucked(false)
-            .setOnAudioFocusChangeListener { change ->
-                if (change <= AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                    runCatching { exoPlayer.pause() }
-                }
-            }
-            .build()
-    }
-    LaunchedEffect(isPlaying, exoPlayer) {
-        runCatching {
-            if (isPlaying) audioManager.requestAudioFocus(focusRequest)
-            else audioManager.abandonAudioFocusRequest(focusRequest)
-        }
-    }
-    DisposableEffect(Unit) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(receiverContext: android.content.Context?, intent: Intent?) {
-                runCatching { exoPlayer.pause() }
-            }
-        }
-        runCatching {
-            ContextCompat.registerReceiver(
-                context,
-                receiver,
-                IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
-                ContextCompat.RECEIVER_NOT_EXPORTED,
-            )
-        }
-        onDispose {
-            runCatching { context.unregisterReceiver(receiver) }
-            runCatching { audioManager.abandonAudioFocusRequest(focusRequest) }
+    // Android 13+ hides the media notification without this permission. The
+    // service still plays; this only makes the notification visible.
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            !stateStore.notificationPermissionAsked &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            stateStore.notificationPermissionAsked = true
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
@@ -327,20 +317,29 @@ fun PlayerScreen(
                     playbackError = null
                 }
             }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // The notification / lock screen can move to the next item.
+                if (mediaItem != null) {
+                    val nextUri = Uri.parse(mediaItem.mediaId)
+                    if (nextUri != currentUri) {
+                        currentUri = nextUri
+                        currentName = mediaItem.mediaMetadata.title?.toString()
+                            ?.takeIf { it.isNotBlank() } ?: currentName
+                    }
+                }
+            }
         }
         exoPlayer.addListener(listener)
-        onDispose {
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
-        }
+        onDispose { exoPlayer.removeListener(listener) }
     }
 
     DisposableEffect(Unit) {
         view.keepScreenOn = true
         onDispose {
             view.keepScreenOn = false
-            // Leaving the player must not leave landscape behind or keep audio
-            // running while the app is gone (background playback comes later).
+            // Leaving the player must not leave landscape behind; whether the
+            // sound keeps playing is decided by the background setting.
             runCatching {
                 activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
@@ -362,21 +361,40 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(currentUri) {
+        queueLoadedFor = null
         val siblings = withContext(Dispatchers.IO) {
             runCatching { MediaLibrary.siblings(context, currentUri) }.getOrDefault(emptyList())
         }
         queue = siblings
         queueIndex = siblings.indexOfFirst { it.uri == currentUri }
+        queueLoadedFor = currentUri.toString()
     }
 
-    fun playQueueItem(index: Int) {
-        if (index !in queue.indices) return
-        val item = queue[index]
-        currentUri = item.uri
-        currentName = item.name
-        exoPlayer.setMediaItem(MediaItem.fromUri(item.uri))
-        exoPlayer.prepare()
-        exoPlayer.play()
+    // Start the requested item only after the queue is known, so the playlist
+    // (and therefore notification / PiP next-prev) is correct from the start.
+    // Re-entering the same video must NOT restart it: background playback keeps
+    // its position in the service.
+    LaunchedEffect(exoPlayer, currentUri, queueLoadedFor, queue) {
+        if (queueLoadedFor != currentUri.toString()) return@LaunchedEffect
+        if (exoPlayer.currentMediaItem?.mediaId == currentUri.toString()) {
+            if (exoPlayer.playbackState == Player.STATE_ENDED) {
+                exoPlayer.seekToDefaultPosition()
+                exoPlayer.play()
+            }
+            return@LaunchedEffect
+        }
+        val items = if (queue.any { it.uri == currentUri }) {
+            queue.map { playbackMediaItem(it.uri, it.name) }
+        } else {
+            listOf(playbackMediaItem(currentUri, currentName))
+        }
+        val startIndex = items.indexOfFirst { it.mediaId == currentUri.toString() }
+            .coerceAtLeast(0)
+        runCatching {
+            exoPlayer.setMediaItems(items, startIndex, 0L)
+            exoPlayer.prepare()
+            exoPlayer.play()
+        }
     }
 
     LaunchedEffect(exoPlayer, speed) {
@@ -485,6 +503,58 @@ fun PlayerScreen(
             screenBrightness = value.coerceIn(0.05f, 1f)
         }
     }
+
+    // B04: PiP's own menu is drawn by the system. Declaring remote actions is
+    // the only way to get previous / play-pause / next inside that menu; they
+    // are PendingIntents to PlaybackService, the owner of the player.
+    fun buildPipParams(): PictureInPictureParams {
+        val ratios = listOf(Rational(16, 9), Rational(4, 3), Rational(1, 1))
+        fun action(iconRes: Int, label: String, serviceAction: String, requestCode: Int): RemoteAction =
+            RemoteAction(
+                Icon.createWithResource(context, iconRes),
+                label,
+                label,
+                PendingIntent.getService(
+                    context,
+                    requestCode,
+                    Intent(context, PlaybackService::class.java).setAction(serviceAction),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+
+        val actions = mutableListOf<RemoteAction>()
+        if (hasPrev) {
+            actions += action(
+                android.R.drawable.ic_media_previous,
+                "上一集",
+                PlaybackService.ACTION_PIP_PREV,
+                11,
+            )
+        }
+        actions += action(
+            if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+            if (isPlaying) "暂停" else "播放",
+            PlaybackService.ACTION_PIP_TOGGLE,
+            12,
+        )
+        if (hasNext) {
+            actions += action(
+                android.R.drawable.ic_media_next,
+                "下一集",
+                PlaybackService.ACTION_PIP_NEXT,
+                13,
+            )
+        }
+        return PictureInPictureParams.Builder()
+            .setAspectRatio(ratios[pipRatioIndex.coerceIn(0, 2)])
+            .setActions(actions)
+            .build()
+    }
+
+    LaunchedEffect(inPip, isPlaying, hasPrev, hasNext, pipRatioIndex) {
+        if (inPip) runCatching { activity?.setPictureInPictureParams(buildPipParams()) }
+    }
+
     val currentCue = remember(cues, lookupPosition) {
         SubtitleParser.findCue(cues, lookupPosition)
     }
@@ -758,14 +828,7 @@ fun PlayerScreen(
             }
             IconButton(
                 onClick = {
-                    runCatching {
-                        val ratios = listOf(Rational(16, 9), Rational(4, 3), Rational(1, 1))
-                        activity?.enterPictureInPictureMode(
-                            PictureInPictureParams.Builder()
-                                .setAspectRatio(ratios[pipRatioIndex.coerceIn(0, 2)])
-                                .build(),
-                        )
-                    }
+                    runCatching { activity?.enterPictureInPictureMode(buildPipParams()) }
                 },
             ) {
                 Icon(Icons.Filled.PictureInPicture, contentDescription = "画中画", tint = Color.White)
@@ -1145,6 +1208,19 @@ fun PlayerScreen(
         )
     }
 }
+/** One playlist entry with a title so the notification / lock screen can show it. */
+private fun playbackMediaItem(uri: Uri, title: String): MediaItem =
+    MediaItem.Builder()
+        .setUri(uri)
+        .setMediaId(uri.toString())
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist("SubFlow")
+                .build(),
+        )
+        .build()
+
 private fun formatPlayerTime(ms: Long): String {
     val safe = (ms / 1000).coerceAtLeast(0)
     val minutes = safe / 60

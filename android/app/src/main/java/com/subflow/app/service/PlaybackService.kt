@@ -1,0 +1,106 @@
+package com.subflow.app.service
+
+import android.app.PendingIntent
+import android.content.Intent
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import com.subflow.app.MainActivity
+import com.subflow.app.R
+
+/**
+ * SF-B04: the single owner of playback.
+ *
+ * Before this the ExoPlayer instance lived inside the Compose player screen, so
+ * leaving the screen killed the sound and there was no media notification or
+ * lock-screen control. The service keeps one player and one MediaSession for the
+ * whole app; the player screen connects with a MediaController.
+ */
+@UnstableApi
+class PlaybackService : MediaSessionService() {
+    private var player: ExoPlayer? = null
+    private var mediaSession: MediaSession? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val exoPlayer = ExoPlayer.Builder(
+            this,
+            DefaultRenderersFactory(this).setEnableDecoderFallback(true),
+        )
+            // Audio focus + "headphones unplugged" are handled by the player and
+            // therefore also apply when no activity is alive.
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                /* handleAudioFocus = */ true,
+            )
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+        player = exoPlayer
+
+        val openApp = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        mediaSession = MediaSession.Builder(this, exoPlayer)
+            .setSessionActivity(openApp)
+            .build()
+
+        // Chinese channel name; the default would be "Media playback".
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this)
+                .setChannelId(CHANNEL_ID)
+                .setChannelName(R.string.playback_channel_name)
+                .setNotificationId(NOTIFICATION_ID)
+                .build(),
+        )
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // PiP menu actions land here (the media notification uses the session).
+        when (intent?.action) {
+            ACTION_PIP_TOGGLE -> player?.let { if (it.isPlaying) it.pause() else it.play() }
+            ACTION_PIP_PREV -> player?.seekToPreviousMediaItem()
+            ACTION_PIP_NEXT -> player?.seekToNextMediaItem()
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Keep playing when the task is swiped away only while playback is
+        // active; a paused session has no reason to stay in the foreground.
+        if (player?.playWhenReady != true) stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        mediaSession?.let { session ->
+            player?.release()
+            session.release()
+        }
+        mediaSession = null
+        player = null
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "subflow_playback"
+        private const val NOTIFICATION_ID = 4201
+
+        const val ACTION_PIP_TOGGLE = "com.subflow.app.action.PIP_TOGGLE"
+        const val ACTION_PIP_PREV = "com.subflow.app.action.PIP_PREV"
+        const val ACTION_PIP_NEXT = "com.subflow.app.action.PIP_NEXT"
+    }
+}
