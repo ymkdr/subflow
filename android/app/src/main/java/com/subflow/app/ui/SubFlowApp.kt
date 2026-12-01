@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.rememberScrollState
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -98,6 +99,12 @@ fun SubFlowApp() {
     // Overlay setup is reachable from both Home and Settings; Back returns to
     // whichever page the user came from instead of always dumping them Home.
     var overlayBackTo by remember { mutableStateOf<AppScreen>(AppScreen.Home) }
+    // Keep Home's scroll position while the user visits a sub-page.
+    val homeScrollState = rememberScrollState()
+    // Back from a generated result returns to where generation started.
+    var playerBackTo by remember { mutableStateOf<AppScreen>(AppScreen.Home) }
+    var resultBackTo by remember { mutableStateOf<AppScreen>(AppScreen.Home) }
+    var generationFromCapture by remember { mutableStateOf(false) }
     // Direction of the next transition. Deriving it from "target != Home" was
     // wrong for sibling pages (e.g. Settings -> Overlay -> Back to Settings
     // looked like going deeper). Every navigation states its direction.
@@ -223,6 +230,9 @@ fun SubFlowApp() {
                 // use the URI carried by the result, not lastVideoUri.
                 val doneUri = current.videoUri?.let(Uri::parse) ?: uri
                 GenerationHub.resultConsumed = true
+                playerBackTo = if (generationFromCapture) AppScreen.Capture else AppScreen.Home
+                resultBackTo = playerBackTo
+                generationFromCapture = false
                 go(
                     if (GenerationHub.lastAudioOnly) {
                         AppScreen.Result(GenerationHub.lastVideoName, current.cues)
@@ -291,6 +301,7 @@ fun SubFlowApp() {
     ) { current ->
         when (current) {
         AppScreen.Home -> HomeScreen(
+            scrollState = homeScrollState,
             onPickVideo = { go(AppScreen.Picker(PickMode.PLAY)) },
             onGenerate = { go(AppScreen.Picker(PickMode.GENERATE)) },
             onOpenSettings = { go(AppScreen.Settings) },
@@ -330,6 +341,7 @@ fun SubFlowApp() {
             },
             recentProjects = recentProjects,
             onOpenProject = { project ->
+                playerBackTo = AppScreen.Home
                 val projectUri = Uri.parse(project.uri)
                 go(
                     AppScreen.Player(
@@ -352,6 +364,7 @@ fun SubFlowApp() {
                 }.getOrDefault(VadMode.ENERGY)
                 recognition.vadMode = savedMode
                 strongBackgroundAudio = savedMode == VadMode.STRONG_BGM
+                generationFromCapture = false
                 val resumeUri = Uri.parse(checkpoint.uri)
                 runCatching {
                     com.subflow.app.service.GenerationService.start(
@@ -392,7 +405,10 @@ fun SubFlowApp() {
         )
         AppScreen.Capture -> CaptureScreen(
             onBack = { go(AppScreen.Home, forward = false) },
-            onStopRequested = { go(AppScreen.Home, forward = false) },
+            onStopRequested = {
+                generationFromCapture = true
+                go(AppScreen.Home, forward = false)
+            },
         )
         is AppScreen.Picker -> MediaPickerScreen(
             title = if (current.mode == PickMode.PLAY) "选择视频" else "选择要生成字幕的视频",
@@ -400,8 +416,10 @@ fun SubFlowApp() {
             onPick = { media ->
                 val name = media.name
                 if (current.mode == PickMode.PLAY) {
+                    playerBackTo = AppScreen.Home
                     go(AppScreen.Player(media.uri, name))
                 } else {
+                    generationFromCapture = false
                     val spec = com.subflow.app.data.ModelSelection.resolveFor(context, recognition.language)
                     if (com.subflow.app.data.ModelManager.isInstalled(context, spec)) {
                         runCatching {
@@ -429,7 +447,7 @@ fun SubFlowApp() {
             initialSubtitleName = current.subtitleName,
             onBack = {
                 recentProjects = SubtitleProjectStore.list(context)
-                go(AppScreen.Home, forward = false)
+                go(playerBackTo, forward = false)
             },
         )
         is AppScreen.Generate -> GenerateScreen(
@@ -442,6 +460,14 @@ fun SubFlowApp() {
             },
             onReady = { cues ->
                 GenerationHub.resultConsumed = true
+                if (generationFromCapture) {
+                    playerBackTo = AppScreen.Capture
+                    resultBackTo = AppScreen.Capture
+                } else {
+                    playerBackTo = AppScreen.Home
+                    resultBackTo = AppScreen.Home
+                }
+                generationFromCapture = false
                 go(
                     if (current.audioOnly) {
                         AppScreen.Result(current.name, cues)
@@ -459,7 +485,7 @@ fun SubFlowApp() {
         is AppScreen.Result -> ResultScreen(
             title = current.name,
             cues = current.cues,
-            onBack = { go(AppScreen.Home, forward = false) },
+            onBack = { go(resultBackTo, forward = false) },
             onOpenOverlay = {
                 overlayBackTo = AppScreen.Home
                 go(AppScreen.Overlay)
