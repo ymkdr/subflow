@@ -14,6 +14,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.rememberScrollState
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,11 +33,31 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.subflow.app.data.GenerationHub
+import com.subflow.app.data.LocalMedia
+import com.subflow.app.data.library.LibraryData
+import com.subflow.app.data.library.LibraryStore
+import com.subflow.app.ui.files.FileBrowserScreen
+import com.subflow.app.ui.library.LibraryScreen
+import com.subflow.app.ui.nav.AppTab
+import com.subflow.app.ui.nav.SubFlowBottomBar
+import com.subflow.app.ui.settings.AppearanceSettingsScreen
+import com.subflow.app.ui.settings.PlaybackSettingsScreen
+import com.subflow.app.ui.settings.SettingsHomeScreen
+import com.subflow.app.ui.settings.LanguageSettingsScreen
+import com.subflow.app.ui.settings.StorageSettingsScreen
+import com.subflow.app.ui.settings.SubtitleSettingsScreen
+import com.subflow.app.ui.settings.TranslateSettingsScreen
+import com.subflow.app.ui.tasks.TasksScreen
+import com.subflow.app.ui.theme.AppearanceSettings
+import com.subflow.app.ui.theme.ThemeMode
+import com.subflow.app.ui.theme.ThemeHub
 import com.subflow.app.data.GenerationStatus
 import com.subflow.app.data.SubtitleCue
 import com.subflow.app.data.SavedSubtitleProject
@@ -58,7 +85,16 @@ private sealed interface AppScreen {
         val subtitleName: String = "",
     ) : AppScreen
     data class Generate(val uri: Uri, val name: String, val audioOnly: Boolean) : AppScreen
-    data object Settings : AppScreen
+    data object SettingsHome : AppScreen
+    data object Appearance : AppScreen
+    data object Translate : AppScreen
+    data object Language : AppScreen
+    data object SubtitleSettings : AppScreen
+    data object Playback : AppScreen
+    data object Storage : AppScreen
+    data object Library : AppScreen
+    data object Tasks : AppScreen
+    data object FileBrowser : AppScreen
     data object Overlay : AppScreen
     data object Capture : AppScreen
     data object Models : AppScreen
@@ -109,10 +145,21 @@ fun SubFlowApp() {
     // wrong for sibling pages (e.g. Settings -> Overlay -> Back to Settings
     // looked like going deeper). Every navigation states its direction.
     var navForward by remember { mutableStateOf(true) }
+    // Where the picker was opened from, so play -> back returns there.
+    var pickerBackTo by remember { mutableStateOf<AppScreen>(AppScreen.Home) }
+    var browserForGenerate by remember { mutableStateOf(false) }
+    var browserForPlay by remember { mutableStateOf(false) }
     fun go(target: AppScreen, forward: Boolean = true) {
         navForward = forward
         screen = target
     }
+
+    // Batch 1 library seam: history/favorites/playlists live here, UI comes later.
+    val libraryStore = remember { LibraryStore(context) }
+    var libraryData by remember { mutableStateOf<LibraryData>(libraryStore.load()) }
+    val appearanceSettings = remember { AppearanceSettings(context) }
+    val themeMode by ThemeHub.mode.collectAsState()
+    var generateTranslate by remember { mutableStateOf(translationSettings.generateTranslate) }
 
     // Double-back to leave the app: the first system back on Home shows a hint,
     // the second one within 2 seconds finishes the activity. Without this a
@@ -142,6 +189,8 @@ fun SubFlowApp() {
                 )
             }
             val name = SubtitleRepository.displayName(context, uri) ?: "本地视频"
+            libraryData = libraryStore.recordOpen(uri.toString(), name)
+            playerBackTo = pickerBackTo
             go(AppScreen.Player(uri, name))
         }
     }
@@ -157,6 +206,7 @@ fun SubFlowApp() {
                 )
             }
             val name = SubtitleRepository.displayName(context, uri) ?: "本地视频"
+            libraryData = libraryStore.recordOpen(uri.toString(), name)
             val mime = context.contentResolver.getType(uri).orEmpty()
             val audioOnly = mime.startsWith("audio/") ||
                 name.substringAfterLast('.', "").lowercase() in setOf("wav", "mp3", "m4a", "aac", "flac", "ogg")
@@ -192,6 +242,9 @@ fun SubFlowApp() {
     var recentProjects by remember { mutableStateOf<List<SavedSubtitleProject>>(emptyList()) }
     val generationStatus by GenerationHub.status.collectAsState()
     val autoOpenRunning by GenerationHub.autoOpenRunning.collectAsState()
+    // Where "model management" and "about" should return to.
+    var settingsBackTo by remember { mutableStateOf<AppScreen>(AppScreen.SettingsHome) }
+    var browserBackTo by remember { mutableStateOf<AppScreen>(AppScreen.Home) }
     LaunchedEffect(resumed, generationStatus) {
         if (resumed) {
             pendingCheckpoint = com.subflow.app.data.GenerationStore.list(context).firstOrNull()
@@ -253,7 +306,15 @@ fun SubFlowApp() {
     // System back / edge-swipe must go up one level, not leave the app.
     // PlayerScreen installs its own handler (pause + back), so it is excluded.
     BackHandler(
-        enabled = screen is AppScreen.Settings ||
+        enabled = screen is AppScreen.Library ||
+            screen is AppScreen.Tasks ||
+            screen is AppScreen.SettingsHome ||
+            screen is AppScreen.Appearance ||
+            screen is AppScreen.Translate ||
+            screen is AppScreen.Language ||
+            screen is AppScreen.SubtitleSettings ||
+            screen is AppScreen.Playback ||
+            screen is AppScreen.Storage ||
             screen is AppScreen.Overlay ||
             screen is AppScreen.Capture ||
             screen is AppScreen.Models ||
@@ -264,47 +325,143 @@ fun SubFlowApp() {
     ) {
         when (screen) {
             is AppScreen.Overlay -> go(overlayBackTo, forward = false)
-            is AppScreen.Models -> go(AppScreen.Settings, forward = false)
-            is AppScreen.About -> go(AppScreen.Settings, forward = false)
+            is AppScreen.Models -> go(settingsBackTo, forward = false)
+            is AppScreen.About -> go(settingsBackTo, forward = false)
+            is AppScreen.Appearance,
+            is AppScreen.Translate,
+            is AppScreen.Language,
+            is AppScreen.SubtitleSettings,
+            is AppScreen.Playback,
+            is AppScreen.Storage,
+            -> go(AppScreen.SettingsHome, forward = false)
             is AppScreen.Generate -> {
                 // Leaving the progress screen should not cancel the foreground job;
                 // it keeps running and can be reopened from the notification.
                 GenerationHub.onUserLeftRunningScreen()
                 go(AppScreen.Home, forward = false)
             }
+            // Tab roots (and everything else) step back to Home first.
             else -> go(AppScreen.Home, forward = false)
         }
     }
 
+    val currentTab = when (screen) {
+        is AppScreen.Home -> AppTab.HOME
+        is AppScreen.Library -> AppTab.LIBRARY
+        is AppScreen.Tasks -> AppTab.TASKS
+        is AppScreen.SettingsHome -> AppTab.SETTINGS
+        else -> null
+    }
+    // Sub-pages highlight the tab they belong to, so the bar never jumps around.
+    val barTab = currentTab ?: when (screen) {
+        is AppScreen.FileBrowser ->
+            if (browserBackTo is AppScreen.Library) AppTab.LIBRARY else AppTab.HOME
+        is AppScreen.Picker, is AppScreen.Result, is AppScreen.Overlay -> AppTab.HOME
+        else -> AppTab.SETTINGS
+    }
+
+    // Keep the bar on content screens so the layout height does not change
+    // while navigating (that change was what read as an upward "jump").
+    val showTabBar = screen is AppScreen.Home ||
+        screen is AppScreen.Library ||
+        screen is AppScreen.Tasks ||
+        screen is AppScreen.SettingsHome ||
+        screen is AppScreen.Appearance ||
+        screen is AppScreen.Translate ||
+        screen is AppScreen.Language ||
+        screen is AppScreen.SubtitleSettings ||
+        screen is AppScreen.Playback ||
+        screen is AppScreen.Storage ||
+        screen is AppScreen.FileBrowser ||
+        screen is AppScreen.Picker ||
+        screen is AppScreen.About ||
+        screen is AppScreen.Models ||
+        screen is AppScreen.Result ||
+        screen is AppScreen.Overlay
+
+    // The player renders above the shell so entering it never resizes the
+    // shell (that resize was the "jump"). Keep the last content screen behind.
+    var lastShellScreen by remember { mutableStateOf<AppScreen>(screen) }
+    LaunchedEffect(screen) {
+        if (screen !is AppScreen.Player) lastShellScreen = screen
+    }
+    val shellTarget = if (screen is AppScreen.Player) lastShellScreen else screen
+
+    fun selectTab(tab: AppTab, forward: Boolean) {
+        val target = when (tab) {
+            AppTab.HOME -> AppScreen.Home
+            AppTab.LIBRARY -> AppScreen.Library
+            AppTab.TASKS -> AppScreen.Tasks
+            AppTab.SETTINGS -> AppScreen.SettingsHome
+        }
+        go(target, forward = forward)
+    }
+
+    val swipeModifier = if (showTabBar && currentTab != null) {
+        Modifier.pointerInput(currentTab, screen) {
+            var total = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { total = 0f },
+                onDragEnd = {
+                    val order = AppTab.entries
+                    val index = order.indexOf(currentTab)
+                    if (total < -150f && index < order.lastIndex) {
+                        selectTab(order[index + 1], forward = true)
+                    } else if (total > 150f && index > 0) {
+                        selectTab(order[index - 1], forward = false)
+                    }
+                    total = 0f
+                },
+                onHorizontalDrag = { change, dragAmount ->
+                    total += dragAmount
+                    if (kotlin.math.abs(total) > 40f) change.consume()
+                },
+            )
+        }
+    } else {
+        Modifier
+    }
+
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).then(swipeModifier)) {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+    ) {
     AnimatedContent(
-        targetState = screen,
+        targetState = shellTarget,
         transitionSpec = {
             // Going deeper slides in from the right; coming back slides in from
             // the left. Without this, switching screens looked like an instant
             // jump rather than a navigation.
-            val forward = navForward
-            val enter = tween<androidx.compose.ui.unit.IntOffset>(durationMillis = 260)
-            val exit = tween<androidx.compose.ui.unit.IntOffset>(durationMillis = 240)
-            if (forward) {
-                (slideInHorizontally(enter) { width -> width / 5 } +
-                    fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally(exit) { width -> -width / 10 } +
-                        fadeOut(tween(180)))
-            } else {
-                (slideInHorizontally(enter) { width -> -width / 5 } +
-                    fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally(exit) { width -> width / 10 } +
-                        fadeOut(tween(180)))
-            }
+            // Crossfade only: any slide/size animation read as the page
+            // "jumping up" when the bottom bar appeared or disappeared.
+            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
         },
         label = "screen",
     ) { current ->
         when (current) {
         AppScreen.Home -> HomeScreen(
             scrollState = homeScrollState,
-            onPickVideo = { go(AppScreen.Picker(PickMode.PLAY)) },
-            onGenerate = { go(AppScreen.Picker(PickMode.GENERATE)) },
-            onOpenSettings = { go(AppScreen.Settings) },
+            onPickVideo = {
+                browserForGenerate = false
+                browserForPlay = true
+                browserBackTo = AppScreen.Home
+                go(AppScreen.FileBrowser)
+            },
+            onGenerate = {
+                browserForGenerate = true
+                browserForPlay = false
+                browserBackTo = AppScreen.Home
+                go(AppScreen.FileBrowser)
+            },
+            onOpenSettings = { go(AppScreen.SettingsHome) },
+            onOpenLibrary = { go(AppScreen.Library) },
+            onOpenFiles = {
+                browserBackTo = AppScreen.Home
+                go(AppScreen.FileBrowser)
+            },
             onOpenOverlay = {
                 overlayBackTo = AppScreen.Home
                 go(AppScreen.Overlay)
@@ -319,6 +476,11 @@ fun SubFlowApp() {
             onStrongBackgroundChange = { enabled ->
                 strongBackgroundAudio = enabled
                 recognition.vadMode = if (enabled) VadMode.STRONG_BGM else VadMode.ENERGY
+            },
+            generateTranslate = generateTranslate,
+            onGenerateTranslateChange = { enabled ->
+                generateTranslate = enabled
+                translationSettings.generateTranslate = enabled
             },
             translationSummary = translationSummary,
             pendingName = pendingCheckpoint?.videoName,
@@ -387,21 +549,216 @@ fun SubFlowApp() {
                 pendingCheckpoint = null
             },
         )
-        AppScreen.Settings -> SettingsScreen(
-            onBack = { go(AppScreen.Home, forward = false) },
+        AppScreen.SettingsHome -> SettingsHomeScreen(
+            appearanceSummary = themeMode.label,
+            translationSummary = translationSummary.removePrefix("翻译："),
+            languageSummary = "语言 " + languageName(language) +
+                (if (strongBackgroundAudio) " · 强背景音" else ""),
+            subtitleSummary = "悬浮字幕 / 对时 · 样式在播放页",
+            playbackSummary = "批次 4：后台播放 / PiP / 手势",
+            storageSummary = recentProjects.size.toString() + " 个项目 · 收藏 " +
+                libraryData.favorites.size,
+            onOpenAppearance = { go(AppScreen.Appearance) },
+            onOpenTranslate = { go(AppScreen.Translate) },
+            onOpenLanguage = { go(AppScreen.Language) },
+            onOpenSubtitle = { go(AppScreen.SubtitleSettings) },
+            onOpenPlayback = { go(AppScreen.Playback) },
+            onOpenStorage = { go(AppScreen.Storage) },
+            onOpenAbout = {
+                settingsBackTo = AppScreen.SettingsHome
+                go(AppScreen.About)
+            },
+        )
+        AppScreen.Appearance -> AppearanceSettingsScreen(
+            onBack = { go(AppScreen.SettingsHome, forward = false) },
+            mode = themeMode,
+            onModeChange = { appearanceSettings.mode = it },
+        )
+        AppScreen.Translate -> TranslateSettingsScreen(
+            onBack = { go(AppScreen.SettingsHome, forward = false) },
+        )
+        AppScreen.Language -> LanguageSettingsScreen(
+            onBack = { go(AppScreen.SettingsHome, forward = false) },
+            language = language,
+            onLanguageChange = { picked ->
+                language = picked
+                recognition.language = picked
+            },
+            strongBackgroundAudio = strongBackgroundAudio,
+            onStrongBackgroundChange = { enabled ->
+                strongBackgroundAudio = enabled
+                recognition.vadMode = if (enabled) VadMode.STRONG_BGM else VadMode.ENERGY
+            },
+            onOpenModels = {
+                settingsBackTo = AppScreen.Language
+                go(AppScreen.Models)
+            },
+        )
+        AppScreen.SubtitleSettings -> SubtitleSettingsScreen(
+            onBack = { go(AppScreen.SettingsHome, forward = false) },
             onOpenOverlay = {
-                overlayBackTo = AppScreen.Settings
+                overlayBackTo = AppScreen.SubtitleSettings
                 go(AppScreen.Overlay)
             },
-            onOpenModels = { go(AppScreen.Models) },
-            onOpenAbout = { go(AppScreen.About) },
+        )
+        AppScreen.Playback -> PlaybackSettingsScreen(
+            onBack = { go(AppScreen.SettingsHome, forward = false) },
+        )
+        AppScreen.Storage -> StorageSettingsScreen(
+            onBack = { go(AppScreen.SettingsHome, forward = false) },
+            projectCount = recentProjects.size,
+            favoriteCount = libraryData.favorites.size,
+            onOpenModels = {
+                settingsBackTo = AppScreen.Storage
+                go(AppScreen.Models)
+            },
+        )
+        AppScreen.Library -> LibraryScreen(
+            projects = recentProjects,
+            library = libraryData,
+            onBrowseFiles = {
+                browserBackTo = AppScreen.Library
+                go(AppScreen.FileBrowser)
+            },
+            onOpenProject = { project ->
+                playerBackTo = AppScreen.Library
+                go(
+                    AppScreen.Player(
+                        uri = Uri.parse(project.uri),
+                        name = project.name,
+                        cues = project.cues,
+                        subtitleName = "已保存字幕",
+                    ),
+                )
+            },
+            onOpenVideo = { video ->
+                playerBackTo = AppScreen.Library
+                go(AppScreen.Player(Uri.parse(video.uri), video.name))
+            },
+            onClearHistory = {
+                libraryData = libraryStore.clearHistory()
+            },
+        )
+        AppScreen.FileBrowser -> FileBrowserScreen(
+            onBack = {
+                browserForGenerate = false
+                browserForPlay = false
+                go(browserBackTo, forward = false)
+            },
+            pickForGenerate = browserForGenerate,
+            pickForPlay = browserForPlay,
+            favorites = libraryData.favorites.map { it.uri }.toSet(),
+            playlistNames = libraryData.playlists,
+            recentOpened = libraryData.history,
+            onToggleFavorite = { media ->
+                libraryData = libraryStore.toggleFavorite(media.uri.toString(), media.name)
+            },
+            onPlay = { media ->
+                libraryData = libraryStore.recordOpen(media.uri.toString(), media.name)
+                browserForGenerate = false
+                browserForPlay = false
+                playerBackTo = AppScreen.FileBrowser
+                go(AppScreen.Player(media.uri, media.name))
+            },
+            onGenerate = { media ->
+                libraryData = libraryStore.recordOpen(media.uri.toString(), media.name)
+                browserForGenerate = false
+                browserForPlay = false
+                generationFromCapture = false
+                val spec = com.subflow.app.data.ModelSelection.resolveFor(
+                    context,
+                    recognition.language,
+                )
+                if (com.subflow.app.data.ModelManager.isInstalled(context, spec)) {
+                    runCatching {
+                        com.subflow.app.service.GenerationService.start(
+                            context, media.uri, media.name, media.audioOnly,
+                        )
+                    }
+                }
+                go(AppScreen.Generate(media.uri, media.name, media.audioOnly))
+            },
+            onAddToPlaylist = { playlistId, media ->
+                libraryData = libraryStore.addToPlaylist(playlistId, media.uri.toString())
+            },
+            onCreatePlaylist = { name, media ->
+                val created = libraryStore.createPlaylist(name)
+                val playlistId = created.playlists.last().id
+                libraryData = libraryStore.addToPlaylist(playlistId, media.uri.toString())
+            },
+        )
+        AppScreen.Tasks -> TasksScreen(
+            runningStage = (generationStatus as? GenerationStatus.Running)?.stage,
+            runningProgress = (generationStatus as? GenerationStatus.Running)?.progress ?: 0f,
+            onOpenRunning = {
+                val runningUri = GenerationHub.lastVideoUri
+                if (runningUri != null) {
+                    GenerationHub.onUserRequestedRunningScreen()
+                    go(
+                        AppScreen.Generate(
+                            runningUri, GenerationHub.lastVideoName, GenerationHub.lastAudioOnly,
+                        ),
+                    )
+                }
+            },
+            onCancelRunning = {
+                com.subflow.app.service.GenerationService.cancel(context)
+            },
+            pendingName = pendingCheckpoint?.videoName,
+            pendingDone = pendingCheckpoint?.doneChunks ?: 0,
+            onResumePending = {
+                val checkpoint = pendingCheckpoint ?: return@TasksScreen
+                val savedLanguage = runCatching {
+                    com.subflow.app.data.AsrLanguage.valueOf(checkpoint.language)
+                }.getOrDefault(com.subflow.app.data.AsrLanguage.AUTO)
+                recognition.language = savedLanguage
+                language = savedLanguage
+                val savedMode = runCatching {
+                    VadMode.valueOf(checkpoint.vadMode)
+                }.getOrDefault(VadMode.ENERGY)
+                recognition.vadMode = savedMode
+                strongBackgroundAudio = savedMode == VadMode.STRONG_BGM
+                generationFromCapture = false
+                val resumeUri = Uri.parse(checkpoint.uri)
+                runCatching {
+                    com.subflow.app.service.GenerationService.start(
+                        context, resumeUri, checkpoint.videoName, checkpoint.audioOnly,
+                    )
+                }
+                pendingCheckpoint = null
+                go(AppScreen.Generate(resumeUri, checkpoint.videoName, checkpoint.audioOnly))
+            },
+            onDiscardPending = {
+                pendingCheckpoint?.let { checkpoint ->
+                    runCatching {
+                        com.subflow.app.data.GenerationStore.clear(
+                            context,
+                            checkpoint.uri,
+                            com.subflow.app.data.AsrLanguage.valueOf(checkpoint.language),
+                        )
+                    }
+                }
+                pendingCheckpoint = null
+            },
+            projects = recentProjects,
+            onOpenProject = { project ->
+                playerBackTo = AppScreen.Tasks
+                go(
+                    AppScreen.Player(
+                        uri = Uri.parse(project.uri),
+                        name = project.name,
+                        cues = project.cues,
+                        subtitleName = "已保存字幕",
+                    ),
+                )
+            },
         )
         AppScreen.Overlay -> OverlayScreen(onBack = { go(overlayBackTo, forward = false) })
         AppScreen.Models -> ModelManagementScreen(
-            onBack = { go(AppScreen.Settings, forward = false) },
+            onBack = { go(settingsBackTo, forward = false) },
         )
         AppScreen.About -> AboutScreen(
-            onBack = { go(AppScreen.Settings, forward = false) },
+            onBack = { go(settingsBackTo, forward = false) },
         )
         AppScreen.Capture -> CaptureScreen(
             onBack = { go(AppScreen.Home, forward = false) },
@@ -415,8 +772,9 @@ fun SubFlowApp() {
             onBack = { go(AppScreen.Home, forward = false) },
             onPick = { media ->
                 val name = media.name
+                libraryData = libraryStore.recordOpen(media.uri.toString(), name)
                 if (current.mode == PickMode.PLAY) {
-                    playerBackTo = AppScreen.Home
+                    playerBackTo = pickerBackTo
                     go(AppScreen.Player(media.uri, name))
                 } else {
                     generationFromCapture = false
@@ -438,16 +796,6 @@ fun SubFlowApp() {
                 } else {
                     generatePicker.launch("*/*")
                 }
-            },
-        )
-        is AppScreen.Player -> PlayerScreen(
-            videoUri = current.uri,
-            videoName = current.name,
-            initialCues = current.cues,
-            initialSubtitleName = current.subtitleName,
-            onBack = {
-                recentProjects = SubtitleProjectStore.list(context)
-                go(playerBackTo, forward = false)
             },
         )
         is AppScreen.Generate -> GenerateScreen(
@@ -491,6 +839,44 @@ fun SubFlowApp() {
                 go(AppScreen.Overlay)
             },
         )
+        else -> Unit
+        }
+        }
+        }
+        }
+        if (showTabBar) {
+            SubFlowBottomBar(
+                current = barTab,
+                onSelect = { tab ->
+                    val from = currentTab ?: AppTab.HOME
+                    selectTab(tab, forward = AppTab.entries.indexOf(tab) > AppTab.entries.indexOf(from))
+                },
+            )
         }
     }
+
+    val playerState = screen as? AppScreen.Player
+    if (playerState != null) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            PlayerScreen(
+                videoUri = playerState.uri,
+                videoName = playerState.name,
+                initialCues = playerState.cues,
+                initialSubtitleName = playerState.subtitleName,
+                onBack = {
+                    recentProjects = SubtitleProjectStore.list(context)
+                    go(playerBackTo, forward = false)
+                },
+            )
+        }
+    }
+    }
+}
+
+private fun languageName(language: com.subflow.app.data.AsrLanguage): String = when (language) {
+    com.subflow.app.data.AsrLanguage.AUTO -> "自动"
+    com.subflow.app.data.AsrLanguage.ZH -> "中文"
+    com.subflow.app.data.AsrLanguage.JA -> "日语"
+    com.subflow.app.data.AsrLanguage.EN -> "英语"
+    else -> "其他"
 }

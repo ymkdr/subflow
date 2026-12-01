@@ -1,54 +1,67 @@
 package com.subflow.app.ui
 
+import com.subflow.app.ui.components.appCard
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.ScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.subflow.app.data.AsrLanguage
 import com.subflow.app.data.SavedSubtitleProject
 
+/**
+ * Home (batch 2 layout).
+ *
+ * One primary action (pick a file, generate subtitles), the alternatives as
+ * text next to it, tools as a single compact row, and recent subtitles shown
+ * as a horizontal strip instead of an endless vertical list.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     onPickVideo: () -> Unit,
@@ -56,10 +69,14 @@ fun HomeScreen(
     onOpenSettings: () -> Unit = {},
     onOpenOverlay: () -> Unit = {},
     onCaptureAudio: () -> Unit = {},
+    onOpenLibrary: () -> Unit = {},
+    onOpenFiles: () -> Unit = {},
     language: AsrLanguage = AsrLanguage.AUTO,
     onLanguageChange: (AsrLanguage) -> Unit = {},
     strongBackgroundAudio: Boolean = false,
     onStrongBackgroundChange: (Boolean) -> Unit = {},
+    generateTranslate: Boolean = true,
+    onGenerateTranslateChange: (Boolean) -> Unit = {},
     translationSummary: String = "",
     pendingName: String? = null,
     pendingDone: Int = 0,
@@ -73,123 +90,90 @@ fun HomeScreen(
     onOpenProject: (SavedSubtitleProject) -> Unit = {},
     scrollState: ScrollState,
 ) {
+    var showOptions by remember { mutableStateOf(false) }
+    var showMoreLanguages by remember { mutableStateOf(false) }
+    val running = runningStage
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF111827), Color(0xFF0E0E10)),
-                ),
-            )
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
-            .navigationBarsPadding()
             .verticalScroll(scrollState)
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 20.dp),
     ) {
-        Spacer(Modifier.height(56.dp))
+        Spacer(Modifier.height(20.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "SubFlow",
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                modifier = Modifier.weight(1f),
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "SubFlow",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = "外文视频 · 中文字幕",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             IconButton(onClick = onOpenSettings) {
                 Icon(
                     Icons.Filled.Settings,
-                    contentDescription = "翻译设置",
-                    tint = Color(0xFFBFC4CF),
+                    contentDescription = "设置",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "给无字幕视频加上可调透明度的中文浮层",
-            style = MaterialTheme.typography.bodyLarge,
-            color = Color(0xFFBFC4CF),
-        )
 
-        Spacer(Modifier.height(36.dp))
-
-        Button(
-            onClick = onPickVideo,
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 58.dp),
-            shape = RoundedCornerShape(14.dp),
-        ) {
-            Icon(Icons.Filled.PlayArrow, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("选择本地视频", style = MaterialTheme.typography.titleMedium)
-        }
-
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = "支持系统可解码的 MP4 / MKV / WebM 等格式；字幕支持 SRT。",
-            style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFF9AA1AE),
-        )
-
-        val running = runningStage
+        // Running job wins the space: the user pressed "generate" and left.
         if (running != null) {
-            Spacer(Modifier.height(12.dp))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF17181C), RoundedCornerShape(14.dp))
-                    .padding(16.dp),
-            ) {
-                Text(
-                    "后台生成中",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color.White,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    running + " · " + (runningProgress * 100).toInt() + "%",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFBFC4CF),
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = onOpenRunning,
-                        shape = RoundedCornerShape(10.dp),
-                    ) {
-                        Text("查看进度")
+            Spacer(Modifier.height(14.dp))
+            AlertCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "后台生成中",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            running + " · " + (runningProgress * 100).toInt() + "%",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    TextButton(onClick = onCancelRunning) {
-                        Text("取消")
-                    }
+                    TextButton(onClick = onCancelRunning) { Text("取消") }
                 }
+                Spacer(Modifier.height(4.dp))
+                OutlinedButton(
+                    onClick = onOpenRunning,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp),
+                    shape = RoundedCornerShape(10.dp),
+                ) { Text("查看进度") }
             }
         }
 
         val pending = pendingName
-        // While a job is running, an older "上次未完成" checkpoint is confusing:
-        // hide it until the current job leaves the Running state.
         if (pending != null && running == null) {
-            Spacer(Modifier.height(12.dp))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF17181C), RoundedCornerShape(14.dp))
-                    .padding(16.dp),
-            ) {
+            Spacer(Modifier.height(14.dp))
+            AlertCard {
                 Text(
                     "上次生成未完成",
                     style = MaterialTheme.typography.titleSmall,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     pending + " · 已识别 " + pendingDone + " 段",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFBFC4CF),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = onResumePending, shape = RoundedCornerShape(10.dp)) {
                         Text("继续")
@@ -201,189 +185,325 @@ fun HomeScreen(
             }
         }
 
-        if (recentProjects.isNotEmpty() && running == null) {
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "最近字幕",
-                style = MaterialTheme.typography.titleSmall,
-                color = Color.White,
-            )
-            Spacer(Modifier.height(4.dp))
-            recentProjects.take(3).forEach { project ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clickable { onOpenProject(project) }
-                        .background(Color(0xFF17181C), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            project.name.ifBlank { "视频" },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            project.cues.size.toString() + " 条字幕 · 已保存",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF9AA1AE),
-                        )
-                    }
-                    Text("打开", style = MaterialTheme.typography.labelMedium, color = Color(0xFF8AB4FF))
-                }
-                Spacer(Modifier.height(6.dp))
-            }
+        Spacer(Modifier.height(22.dp))
+
+        // Two explicit entries: generate subtitles, or just play.
+        Button(
+            onClick = onGenerate,
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp),
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Icon(Icons.Filled.AutoAwesome, contentDescription = null)
+            Spacer(Modifier.width(10.dp))
+            Text("生成中文字幕", style = MaterialTheme.typography.titleSmall)
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = onPickVideo,
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 54.dp),
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Icon(Icons.Filled.Movie, contentDescription = null)
+            Spacer(Modifier.width(10.dp))
+            Text("播放视频 / 音频", style = MaterialTheme.typography.titleSmall)
         }
 
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = "识别语言（非中文需要多语言模型）",
-            style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFF9AA1AE),
-        )
-        Spacer(Modifier.height(6.dp))
+        // Generation options: one compact line, not a card on par with content.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf(
-                AsrLanguage.AUTO to "自动",
-                AsrLanguage.ZH to "中文",
-                AsrLanguage.JA to "日语",
-                AsrLanguage.EN to "英语",
-            ).forEach { (value, label) ->
-                FilterChip(
-                    selected = language == value,
-                    onClick = { onLanguageChange(value) },
-                    label = { Text(label) },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
+                .defaultMinSize(minHeight = 44.dp)
+                .clickable { showOptions = true }
+                .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "强背景音模式（实验）",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White,
-                )
-                Text(
-                    if (strongBackgroundAudio) {
-                        "适合稀疏人声 + 持续 BGM；密集播报可能漏句，字幕时间可能不准。"
-                    } else {
-                        "游戏录屏、强 BGM 时可开启；对话为主的视频建议关闭。"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF9AA1AE),
-                )
-            }
-            Switch(
-                checked = strongBackgroundAudio,
-                onCheckedChange = onStrongBackgroundChange,
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        OutlinedButton(
-            onClick = onGenerate,
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 54.dp),
-            shape = RoundedCornerShape(14.dp),
-        ) {
-            Icon(Icons.Filled.AutoAwesome, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("生成中文字幕（本地）", style = MaterialTheme.typography.titleSmall)
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "使用本地" + com.subflow.app.data.ModelSelection.sizeHint(language) +
-                "；首次需要下载，之后完全离线。",
-            style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFF9AA1AE),
-        )
-        if (translationSummary.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
             Text(
-                text = translationSummary,
+                "识别 " + languageLabel(language) + " · 强背景音 " +
+                    (if (strongBackgroundAudio) "开" else "关") +
+                    " · 生成后翻译 " + (if (generateTranslate) "开" else "关"),
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF8AB4FF),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "生成设置",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        if (translationSummary.isNotBlank()) {
+            Text(
+                translationSummary,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
-        Spacer(Modifier.height(14.dp))
-        OutlinedButton(
-            onClick = onCaptureAudio,
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-            shape = RoundedCornerShape(12.dp),
-        ) {
-            Icon(Icons.Filled.GraphicEq, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("录制其他 App 的声音（实验）", style = MaterialTheme.typography.bodyMedium)
-        }
-        Spacer(Modifier.height(10.dp))
-        OutlinedButton(
-            onClick = onOpenOverlay,
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-            shape = RoundedCornerShape(12.dp),
-        ) {
-            Icon(Icons.Filled.Layers, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("悬浮字幕：看其他 App 的视频", style = MaterialTheme.typography.bodyMedium)
-        }
+        Spacer(Modifier.height(26.dp))
 
-        Spacer(Modifier.height(32.dp))
-
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF17181C)),
-            shape = RoundedCornerShape(16.dp),
-        ) {
-            Column(Modifier.padding(20.dp)) {
-                Text(
-                    text = "当前版本能做什么",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                )
-                Spacer(Modifier.height(14.dp))
-                FeatureRow(Icons.Filled.Movie, "本地播放", "Media3 硬件解码，播放进度精确到毫秒")
-                Spacer(Modifier.height(12.dp))
-                FeatureRow(Icons.Filled.Subtitles, "SRT 浮层", "字号、文字透明度、背景透明度、位置、±10 秒偏移")
-                Spacer(Modifier.height(12.dp))
-                FeatureRow(Icons.Filled.PlayArrow, "DeepSeek 翻译", "导入源字幕后可逐条翻译成中文，保留原时间轴")
+        SectionHeader(
+            title = "最近字幕",
+            actionLabel = if (recentProjects.isEmpty()) null else "全部",
+            onAction = onOpenLibrary,
+        )
+        Spacer(Modifier.height(8.dp))
+        if (recentProjects.isEmpty()) {
+            EmptyCard(
+                title = "还没有生成过字幕",
+                hint = "选一个视频或音频，生成后会出现在这里；再次打开直接加载，不用重新识别。",
+            )
+        } else {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                items(recentProjects.take(6)) { project ->
+                    RecentProjectCard(project = project, onClick = { onOpenProject(project) })
+                }
             }
         }
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(26.dp))
 
         Text(
-            text = "工作流建议：先用桌面 P0 脚本生成 .zh.srt，再在这里导入播放；手机端离线 ASR 是下一个里程碑。",
-            style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFF9AA1AE),
+            "工具",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onBackground,
         )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ToolButton(
+                icon = Icons.Filled.GraphicEq,
+                label = "录制字幕",
+                modifier = Modifier.weight(1f),
+                onClick = onCaptureAudio,
+            )
+            ToolButton(
+                icon = Icons.Filled.Layers,
+                label = "悬浮字幕",
+                modifier = Modifier.weight(1f),
+                onClick = onOpenOverlay,
+            )
+            ToolButton(
+                icon = Icons.Filled.FolderOpen,
+                label = "文件",
+                modifier = Modifier.weight(1f),
+                onClick = onOpenFiles,
+            )
+        }
 
         Spacer(Modifier.height(40.dp))
+
+        if (showOptions) {
+            ModalBottomSheet(onDismissRequest = { showOptions = false }) {
+                Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
+                    Text("生成设置", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        "识别语言（非中文需要多语言模型）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            AsrLanguage.AUTO to "自动",
+                            AsrLanguage.ZH to "中文",
+                            AsrLanguage.JA to "日语",
+                            AsrLanguage.EN to "英语",
+                        ).forEach { (value, label) ->
+                            FilterChip(
+                                selected = language == value,
+                                onClick = { onLanguageChange(value) },
+                                label = { Text(label) },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            )
+                        }
+                    }
+                    TextButton(onClick = { showMoreLanguages = !showMoreLanguages }) {
+                        Text(if (showMoreLanguages) "收起其他语言" else "更多语言（韩语 / 粤语）")
+                    }
+                    if (showMoreLanguages) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                AsrLanguage.KO to "韩语",
+                                AsrLanguage.YUE to "粤语",
+                            ).forEach { (value, label) ->
+                                FilterChip(
+                                    selected = language == value,
+                                    onClick = { onLanguageChange(value) },
+                                    label = { Text(label) },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("生成后翻译成中文", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                if (language == AsrLanguage.ZH) {
+                                    "识别中文时不需要翻译；关掉只出原文字幕。"
+                                } else {
+                                    "关掉只保留识别语言的原文字幕，不调用翻译服务。"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = generateTranslate,
+                            onCheckedChange = onGenerateTranslateChange,
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("强背景音模式（实验）", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                if (strongBackgroundAudio) {
+                                    "适合稀疏人声 + 持续 BGM；密集播报可能漏句，字幕时间可能不准。"
+                                } else {
+                                    "游戏录屏、强 BGM 时可开启；对话为主的视频建议关闭。"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = strongBackgroundAudio,
+                            onCheckedChange = onStrongBackgroundChange,
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedButton(
+                        onClick = { showOptions = false },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("完成") }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun FeatureRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun AlertCard(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .appCard(RoundedCornerShape(14.dp))
+            .padding(14.dp),
+    ) { content() }
+}
+
+@Composable
+private fun SectionHeader(
     title: String,
-    subtitle: String,
+    actionLabel: String?,
+    onAction: () -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.Top) {
-        Icon(icon, contentDescription = null, tint = Color(0xFF8AB4FF))
-        Spacer(Modifier.width(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, color = Color.White, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, color = Color(0xFF9AA1AE), style = MaterialTheme.typography.bodySmall)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f),
+        )
+        if (actionLabel != null) {
+            TextButton(onClick = onAction, contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
+                Text(actionLabel, style = MaterialTheme.typography.labelMedium)
+            }
         }
     }
+}
+
+@Composable
+private fun RecentProjectCard(
+    project: SavedSubtitleProject,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .width(220.dp)
+            .defaultMinSize(minHeight = 96.dp)
+            .appCard(RoundedCornerShape(14.dp))
+            .clickable { onClick() }
+            .padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Filled.Subtitles,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.height(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                project.name.ifBlank { "视频" },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        Text(
+            project.cues.size.toString() + " 条字幕 · 已保存",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun EmptyCard(title: String, hint: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .appCard(RoundedCornerShape(14.dp))
+            .padding(16.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.height(4.dp))
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun ToolButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .defaultMinSize(minHeight = 64.dp)
+            .appCard(RoundedCornerShape(14.dp))
+            .clickable { onClick() }
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+private fun languageLabel(language: AsrLanguage): String = when (language) {
+    AsrLanguage.AUTO -> "自动"
+    AsrLanguage.ZH -> "中文"
+    AsrLanguage.JA -> "日语"
+    AsrLanguage.EN -> "英语"
+    AsrLanguage.KO -> "韩语"
+    AsrLanguage.YUE -> "粤语"
+    else -> "其他"
 }
