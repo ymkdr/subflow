@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -52,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -387,7 +389,7 @@ fun OverlayScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             Button(
                 onClick = { startOverlay() },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp),
                 shape = RoundedCornerShape(14.dp),
             ) {
                 Icon(Icons.Filled.Layers, contentDescription = null)
@@ -401,7 +403,7 @@ fun OverlayScreen(onBack: () -> Unit) {
                         OverlaySubtitleService.stop(context)
                         status = OverlayStatus.Idle
                     },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                     shape = RoundedCornerShape(14.dp),
                 ) {
                     Icon(Icons.Filled.Close, contentDescription = null)
@@ -446,6 +448,7 @@ private fun ProjectRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
             .background(
                 if (selected) Color(0xFF1F2A3D) else Color(0xFF17181C),
                 RoundedCornerShape(10.dp),
@@ -459,7 +462,8 @@ private fun ProjectRow(
                 project.name.ifBlank { "视频" },
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White,
-                maxLines = 1,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 (if (project.kind == SavedSubtitleProject.KIND_CAPTURE) "系统音频 · " else "") +

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -117,6 +118,7 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
                     .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
                     .clickable { onOpenOverlay() }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -141,6 +143,7 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
                     .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
                     .clickable { onOpenModels() }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
