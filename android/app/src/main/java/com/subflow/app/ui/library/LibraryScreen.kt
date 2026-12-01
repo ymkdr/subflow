@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,8 +44,8 @@ import com.subflow.app.data.library.LibraryData
 import com.subflow.app.data.library.LibraryVideo
 
 private enum class LibrarySection(val label: String) {
-    ALL("全部"),
-    PLAYLISTS("播放列表"),
+    PROJECTS("字幕"),
+    PLAYLISTS("列表"),
     FAVORITES("收藏"),
     HISTORY("历史"),
 }
@@ -62,7 +63,8 @@ fun LibraryScreen(
     onOpenVideo: (LibraryVideo) -> Unit,
     onClearHistory: () -> Unit,
 ) {
-    var section by remember { mutableStateOf(LibrarySection.ALL) }
+    var section by remember { mutableStateOf(LibrarySection.PROJECTS) }
+    var confirmClearHistory by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -104,31 +106,21 @@ fun LibraryScreen(
         Spacer(Modifier.height(12.dp))
 
         when (section) {
-            LibrarySection.ALL -> {
-                val projectUris = projects.map { it.uri }.toSet()
-                val recentHistory = library.history.filterNot { it.uri in projectUris }
-                if (projects.isEmpty() && recentHistory.isEmpty()) {
+            LibrarySection.PROJECTS -> {
+                if (projects.isEmpty()) {
                     EmptyBlock(
-                        title = "还没有内容",
-                        hint = "选择视频或音频 → 生成字幕后会自动出现在这里；也可以从文件浏览里打开。",
+                        title = "还没有字幕项目",
+                        hint = "生成字幕后会自动保存项目，从这里可以直接打开继续看。",
                         action = "浏览文件",
                         onAction = onBrowseFiles,
                     )
                 } else {
-                    projects.take(10).forEach { project ->
+                    projects.forEach { project ->
                         LibraryRow(
                             title = project.name.ifBlank { "视频" },
                             subtitle = project.cues.size.toString() + " 条字幕 · 已保存项目",
                             badge = "字幕",
                             onClick = { onOpenProject(project) },
-                        )
-                    }
-                    recentHistory.take(10).forEach { video ->
-                        LibraryRow(
-                            title = video.name.ifBlank { "视频" },
-                            subtitle = "打开过 · 无字幕项目",
-                            badge = "历史",
-                            onClick = { onOpenVideo(video) },
                         )
                     }
                 }
@@ -138,7 +130,7 @@ fun LibraryScreen(
                 if (library.playlists.isEmpty()) {
                     EmptyBlock(
                         title = "还没有播放列表",
-                        hint = "批次 3 会按文件夹和集数自动建列表，也可以手动新建；现在先用文件浏览打开。",
+                        hint = "播放列表会按文件夹和集数自动建；现在先用文件浏览打开。",
                         action = null,
                         onAction = {},
                     )
@@ -159,7 +151,7 @@ fun LibraryScreen(
                 if (library.favorites.isEmpty()) {
                     EmptyBlock(
                         title = "还没有收藏",
-                        hint = "批次 3 支持在文件行里收藏；收藏不参与自动清理。",
+                        hint = "在文件页的 ⋮ 菜单里收藏；收藏不参与自动清理。",
                         action = null,
                         onAction = {},
                     )
@@ -193,12 +185,34 @@ fun LibraryScreen(
                         )
                     }
                     Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = onClearHistory) { Text("清空历史") }
+                    OutlinedButton(
+                        onClick = { confirmClearHistory = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("清空历史")
+                    }
                 }
             }
         }
 
         Spacer(Modifier.height(40.dp))
+    }
+
+    if (confirmClearHistory) {
+        AlertDialog(
+            onDismissRequest = { confirmClearHistory = false },
+            title = { Text("清空观看历史？") },
+            text = { Text("只删除观看记录，不会删除视频文件或字幕项目。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onClearHistory()
+                    confirmClearHistory = false
+                }) { Text("清空") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearHistory = false }) { Text("取消") }
+            },
+        )
     }
 }
 
