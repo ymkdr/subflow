@@ -9,6 +9,8 @@ import com.subflow.app.data.GenerationStatus
 import com.subflow.app.data.ModelCatalog
 import com.subflow.app.data.ModelManager
 import com.subflow.app.service.GenerationService
+import com.subflow.app.service.OverlaySubtitleService
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -23,6 +25,11 @@ import java.io.File
 class GenerationServiceTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @After
+    fun tearDown() {
+        OverlaySubtitleService.stop(context)
+    }
 
     /** Starts the job and returns immediately, so the process can be killed. */
     @Test
@@ -96,6 +103,49 @@ class GenerationServiceTest {
         android.util.Log.i("LongBench", "elapsedSec=" + elapsed + " cues=" + (done?.cues?.size ?: -1))
         assertTrue("did not finish in 20 min", done != null)
         assertTrue("no cues", done!!.cues.isNotEmpty())
+    }
+
+    /** Regression: cancelling while a native ASR decode is running must not crash. */
+    @Test
+    fun cancelDuringAsrDoesNotCrash() {
+        val wav = File(context.getExternalFilesDir(null), "long10.wav")
+        assumeTrue("long10.wav not pushed", wav.isFile)
+        assumeTrue(
+            "multilingual model not installed",
+            ModelManager.isInstalled(context, ModelCatalog.SENSEVOICE_SMALL),
+        )
+        GenerationHub.reset()
+        // Keep the process visible: ColorOS otherwise kills instrumentation
+        // processes with only a foreground service after a few seconds.
+        OverlaySubtitleService.startLive(context)
+        Thread.sleep(800)
+        GenerationService.start(
+            context, Uri.fromFile(wav), "long10.wav", audioOnly = true,
+            skipTranslation = true, restart = true,
+        )
+
+        val deadline = System.currentTimeMillis() + 90_000
+        while (System.currentTimeMillis() < deadline) {
+            val status = GenerationHub.status.value
+            if (status is GenerationStatus.Running && status.stage.contains("识别语音")) break
+            if (status is GenerationStatus.Failed) error("failed before ASR: " + status.message)
+            Thread.sleep(250)
+        }
+        val running = GenerationHub.status.value
+        check(running is GenerationStatus.Running && running.stage.contains("识别语音")) {
+            "ASR did not start: " + running
+        }
+
+        GenerationService.cancel(context)
+        Thread.sleep(6_000)
+
+        val status = GenerationHub.status.value
+        android.util.Log.i("CancelTest", "status after cancel: " + status)
+        assertTrue("cancel should publish Failed, got " + status, status is GenerationStatus.Failed)
+        assertTrue(
+            "message should say cancelled: " + (status as GenerationStatus.Failed).message,
+            status.message.contains("取消"),
+        )
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import java.io.File
+import java.util.concurrent.CancellationException
 
 /**
  * Offline sherpa-onnx engine.
@@ -24,6 +25,7 @@ class SherpaAsrEngine(
 
     private val language: AsrLanguage = spec.requireLanguage(requestedLanguage)
     private val recognizer: OfflineRecognizer
+    private var released = false
 
     init {
         for (file in spec.requiredFiles) {
@@ -73,7 +75,9 @@ class SherpaAsrEngine(
         recognizer = OfflineRecognizer(null, config)
     }
 
+    @Synchronized
     override fun transcribe(request: AsrRequest): AsrResult {
+        checkCancelled(request)
         val wav = WavReader(request.wavFile)
         try {
             // Progress has two phases: scanning the file (fast) and then
@@ -90,6 +94,7 @@ class SherpaAsrEngine(
             var detected: AsrLanguage? = null
             var lastTokenTimestamps: List<Float> = emptyList()
             chunks.forEachIndexed { index, chunk ->
+                checkCancelled(request)
                 // Already recognized before the process died.
                 if (request.resume != null && index < request.resume.doneChunks) {
                     return@forEachIndexed
@@ -140,9 +145,16 @@ class SherpaAsrEngine(
         }
     }
 
+    @Synchronized
     override fun release() {
+        if (released) return
+        released = true
         recognizer.release()
         segmenter.release()
+    }
+
+    private fun checkCancelled(request: AsrRequest) {
+        if (request.shouldStop()) throw CancellationException("已取消")
     }
 
     private data class Recognized(
