@@ -1,5 +1,6 @@
 package com.subflow.app.ui.settings
 
+import com.subflow.app.data.BackupManager
 import com.subflow.app.ui.components.appCard
 
 import androidx.compose.foundation.background
@@ -877,17 +878,74 @@ fun StorageSettingsScreen(
     favoriteCount: Int,
     onOpenModels: () -> Unit,
 ) {
+    val context = LocalContext.current
+    var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri != null) {
+            val ok = BackupManager.export(context, uri)
+            android.widget.Toast.makeText(
+                context,
+                if (ok) "备份已保存" else "备份失败，请换一个位置重试",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) restoreUri = uri }
+
     SettingsPage(title = "存储与模型", onBack = onBack) {
         InfoRow("模型管理", "进入", onOpenModels)
         InfoRow("字幕项目", projectCount.toString() + " 个")
         InfoRow("收藏", favoriteCount.toString() + " 个 · 不参与自动清理")
-        InfoRow("历史记录", "上限 200 条（批次 3 可清空/导出）")
-        InfoRow("设置 / 历史备份恢复", "批次 3 · B44")
+        InfoRow("历史记录", "上限 200 条")
+        InfoRow(
+            "备份设置 / 历史",
+            "导出 ZIP",
+            onClick = { exportLauncher.launch("subflow-backup.zip") },
+        )
+        InfoRow(
+            "恢复备份",
+            "导入 ZIP",
+            onClick = {
+                importLauncher.launch(
+                    arrayOf("application/zip", "application/octet-stream"),
+                )
+            },
+        )
         Spacer(Modifier.height(10.dp))
         Text(
-            "删除项目只删字幕项目，不删视频；清理前都会二次确认。",
+            "备份只含历史、播放列表、收藏和播放设置，不含视频与模型。恢复后会自动重启界面。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    if (restoreUri != null) {
+        AlertDialog(
+            onDismissRequest = { restoreUri = null },
+            title = { Text("恢复备份？") },
+            text = { Text("会覆盖当前历史、列表、收藏和播放设置；视频文件不会动。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val uri = restoreUri
+                    restoreUri = null
+                    if (uri != null) {
+                        val ok = BackupManager.restore(context, uri)
+                        android.widget.Toast.makeText(
+                            context,
+                            if (ok) "已恢复，界面将重启" else "恢复失败，文件可能不是有效备份",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                        if (ok) (context as? android.app.Activity)?.recreate()
+                    }
+                }) { Text("恢复") }
+            },
+            dismissButton = {
+                TextButton(onClick = { restoreUri = null }) { Text("取消") }
+            },
         )
     }
 }

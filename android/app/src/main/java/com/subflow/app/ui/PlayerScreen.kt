@@ -12,7 +12,9 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.media.MediaMetadataRetriever
 import android.graphics.drawable.Icon
 import android.media.AudioManager
 import android.media.MediaScannerConnection
@@ -20,7 +22,14 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.widget.NumberPicker
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.subflow.app.service.PlaybackService
 import android.content.Context
 import android.content.ContextWrapper
@@ -61,6 +70,7 @@ import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -152,6 +162,7 @@ import androidx.media3.ui.PlayerView
 import com.google.common.util.concurrent.MoreExecutors
 import com.subflow.app.R
 import com.subflow.app.data.LoadedSubtitle
+import com.subflow.app.data.BookmarkStore
 import com.subflow.app.data.LocalMedia
 import com.subflow.app.data.MediaLibrary
 import com.subflow.app.data.PlayerPreferences
@@ -168,6 +179,7 @@ import com.subflow.app.data.SidecarSubtitles
 import com.subflow.app.data.SrtWriter
 import com.subflow.app.data.SubtitleRepository
 import com.subflow.app.data.SubtitleStyle
+import com.subflow.app.data.VideoBookmark
 import com.subflow.app.data.library.LibraryPlaylist
 import java.io.File
 import java.io.FileOutputStream
@@ -313,6 +325,11 @@ fun PlayerScreen(
     var newPlaylistName by remember { mutableStateOf("") }
     var showSeekDialog by remember { mutableStateOf(false) }
     var showStats by remember { mutableStateOf(false) }
+    var showBookmarks by remember { mutableStateOf(false) }
+    var bookmarks by remember(currentUri) { mutableStateOf<List<VideoBookmark>>(emptyList()) }
+    val bookmarkStore = remember { BookmarkStore(context) }
+    var immersive by remember { mutableStateOf(false) }
+    var audioCover by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var abStart by remember { mutableLongStateOf(-1L) }
     var abEnd by remember { mutableLongStateOf(-1L) }
     var directionLocked by remember { mutableStateOf(false) }
@@ -661,6 +678,78 @@ fun PlayerScreen(
         controlsVisible = false
     }
 
+    LaunchedEffect(currentUri) {
+        bookmarks = bookmarkStore.list(currentUri.toString())
+    }
+
+    LaunchedEffect(isAudioOnly, currentUri) {
+        audioCover = if (isAudioOnly) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(context, currentUri)
+                        val bytes = retriever.embeddedPicture
+                        if (bytes != null) {
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                        } else {
+                            null
+                        }
+                    } finally {
+                        runCatching { retriever.release() }
+                    }
+                }.getOrNull()
+            }
+        } else {
+            null
+        }
+    }
+
+    LaunchedEffect(immersive, activity) {
+        val window = activity?.window ?: return@LaunchedEffect
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (immersive) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching {
+                val window = activity?.window ?: return@onDispose
+                WindowCompat.getInsetsController(window, window.decorView)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    fun shareSubtitles() {
+        if (cues.isEmpty()) return
+        runCatching {
+            val dir = File(context.cacheDir, "subs").apply { mkdirs() }
+            val name = SrtWriter.suggestedName(currentName, exportMode)
+            val file = File(dir, name)
+            file.outputStream().use { SrtWriter.write(cues, it, exportMode) }
+            val uri = FileProvider.getUriForFile(
+                context,
+                context.packageName + ".fileprovider",
+                file,
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/x-subrip"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "分享字幕"))
+        }.onFailure {
+            scope.launch { snackbar.showSnackbar("分享失败：" + (it.message ?: "未知错误")) }
+        }
+    }
+
     fun leavePlayer() {
         // Persist the resume point before the service releases the item.
         runCatching {
@@ -961,6 +1050,11 @@ fun PlayerScreen(
         onSeek = { showSeekDialog = true },
         directionLocked = directionLocked,
         onDirectionLock = { setDirectionLock(it) },
+        bookmarkCount = bookmarks.size,
+        onBookmarks = { showBookmarks = true },
+        immersive = immersive,
+        onImmersiveChange = { immersive = it },
+        onShare = { shareSubtitles() },
     )
 
     val currentCue = remember(cues, lookupPosition) {
@@ -1022,12 +1116,24 @@ fun PlayerScreen(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Icon(
-                    Icons.Filled.GraphicEq,
-                    contentDescription = null,
-                    tint = Color(0xFF8AB4FF),
-                    modifier = Modifier.size(72.dp),
-                )
+                val cover = audioCover
+                if (cover != null) {
+                    Image(
+                        bitmap = cover,
+                        contentDescription = "音频封面",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(180.dp)
+                            .clip(RoundedCornerShape(16.dp)),
+                    )
+                } else {
+                    Icon(
+                        Icons.Filled.GraphicEq,
+                        contentDescription = null,
+                        tint = Color(0xFF8AB4FF),
+                        modifier = Modifier.size(72.dp),
+                    )
+                }
                 Spacer(Modifier.height(14.dp))
                 Text(
                     videoName,
@@ -1808,6 +1914,70 @@ fun PlayerScreen(
         )
     }
 
+    if (showBookmarks) {
+        AlertDialog(
+            onDismissRequest = { showBookmarks = false },
+            title = { Text("书签") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Button(
+                        onClick = {
+                            bookmarkStore.add(currentUri.toString(), positionMs)
+                            bookmarks = bookmarkStore.list(currentUri.toString())
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("在当前位置添加书签") }
+                    if (bookmarks.isEmpty()) {
+                        Text(
+                            "还没有书签。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        bookmarks.forEach { bookmark ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        exoPlayer.seekTo(bookmark.positionMs)
+                                        positionMs = bookmark.positionMs
+                                        showBookmarks = false
+                                    }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    formatPlayerTime(bookmark.positionMs),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = {
+                                        bookmarkStore.remove(
+                                            currentUri.toString(),
+                                            bookmark.positionMs,
+                                        )
+                                        bookmarks = bookmarkStore.list(currentUri.toString())
+                                    },
+                                ) {
+                                    Icon(Icons.Filled.Close, contentDescription = "删除书签")
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBookmarks = false }) { Text("关闭") }
+            },
+        )
+    }
+
     if (showStats) {
         val videoGroup = exoPlayer.currentTracks.groups
             .firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
@@ -2387,6 +2557,11 @@ private data class TrackUi(
     val onSeek: () -> Unit,
     val directionLocked: Boolean,
     val onDirectionLock: (Boolean) -> Unit,
+    val bookmarkCount: Int,
+    val onBookmarks: () -> Unit,
+    val immersive: Boolean,
+    val onImmersiveChange: (Boolean) -> Unit,
+    val onShare: () -> Unit,
 )
 
 /** One playlist entry with a title so the notification / lock screen can show it. */
@@ -2490,6 +2665,11 @@ private fun MoreBody(
         SettingRow(title = "精确跳转", onClick = tracks.onSeek)
         SettingRow(title = "播放统计", onClick = onStats)
         SettingRow(
+            title = "书签",
+            value = tracks.bookmarkCount.toString() + " 个",
+            onClick = tracks.onBookmarks,
+        )
+        SettingRow(
             title = "播放速度",
             value = String.format(java.util.Locale.US, "%.2f", speed)
                 .trimEnd('0').trimEnd('.') + "×",
@@ -2531,6 +2711,7 @@ private fun MoreBody(
             onClick = tracks.onCycleEndAction,
         )
         ToggleRow("锁定方向", tracks.directionLocked, tracks.onDirectionLock)
+        ToggleRow("沉浸式全屏", tracks.immersive, tracks.onImmersiveChange)
         ToggleRow("后台播放", backgroundPlayback, onBackgroundChange)
 
         SectionLabel("字幕")
@@ -2543,6 +2724,7 @@ private fun MoreBody(
         )
         SettingRow("上一条字幕", enabled = hasSubtitles, onClick = onPrevCue)
         SettingRow("下一条字幕", enabled = hasSubtitles, onClick = onNextCue)
+        SettingRow("分享字幕", enabled = hasSubtitles, onClick = tracks.onShare)
         SettingRow("字幕样式与偏移", onClick = onOpenStyle)
         SettingRow("翻译字幕", enabled = hasSubtitles, onClick = onTranslate)
         SettingRow("导出 SRT", enabled = hasSubtitles, onClick = onExport)
