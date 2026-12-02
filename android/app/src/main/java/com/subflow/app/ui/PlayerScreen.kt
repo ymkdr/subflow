@@ -19,6 +19,7 @@ import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.widget.NumberPicker
 import androidx.core.content.ContextCompat
 import com.subflow.app.service.PlaybackService
 import android.content.Context
@@ -263,6 +264,7 @@ fun PlayerScreen(
     var interactionAt by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
     val sleepMinutes by SleepTimerHub.minutes.collectAsState()
+    var showSleepPicker by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
     var showTranslate by remember { mutableStateOf(false) }
@@ -658,15 +660,12 @@ fun PlayerScreen(
         }
     }
 
-    fun cycleSleepTimer() {
-        val options = listOf(0, 1, 15, 30, 60, 90)
-        val current = options.indexOf(sleepMinutes).coerceAtLeast(0)
-        val next = options[(current + 1) % options.size]
+    fun applySleepTimer(minutes: Int) {
         runCatching {
             context.startService(
                 Intent(context, PlaybackService::class.java)
                     .setAction(PlaybackService.ACTION_SLEEP_TIMER)
-                    .putExtra(PlaybackService.EXTRA_SLEEP_MINUTES, next),
+                    .putExtra(PlaybackService.EXTRA_SLEEP_MINUTES, minutes),
             )
         }
     }
@@ -719,7 +718,7 @@ fun PlayerScreen(
             showMore = false
         },
         sleepMinutes = sleepMinutes,
-        onCycleSleep = ::cycleSleepTimer,
+        onSleepTimer = { showSleepPicker = true },
     )
 
     val currentCue = remember(cues, lookupPosition) {
@@ -1342,13 +1341,6 @@ fun PlayerScreen(
             SettingsPanel(
                 style = style,
                 onStyleChange = { style = it },
-                speed = speed,
-                onSpeedChange = { speed = it },
-                videoDelayMs = videoDelayMs,
-                onVideoDelayChange = {
-                    videoDelayMs = it
-                    stateStore.setSubtitleDelayMs(currentUri.toString(), it)
-                },
                 onEdit = {
                     showSettings = false
                     exoPlayer.pause()
@@ -1361,13 +1353,6 @@ fun PlayerScreen(
         SettingsSheet(
             style = style,
             onStyleChange = { style = it },
-            speed = speed,
-            onSpeedChange = { speed = it },
-            videoDelayMs = videoDelayMs,
-            onVideoDelayChange = {
-                videoDelayMs = it
-                stateStore.setSubtitleDelayMs(currentUri.toString(), it)
-            },
             onEdit = {
                 showSettings = false
                 exoPlayer.pause()
@@ -1389,6 +1374,17 @@ fun PlayerScreen(
                 SubtitleEditStore.save(currentUri.toString(), editBase, edited)
             },
             onDismiss = { showEditor = false },
+        )
+    }
+
+    if (showSleepPicker) {
+        SleepTimerDialog(
+            initialMinutes = sleepMinutes,
+            onDismiss = { showSleepPicker = false },
+            onConfirm = { minutes ->
+                applySleepTimer(minutes)
+                showSleepPicker = false
+            },
         )
     }
 
@@ -1440,6 +1436,90 @@ fun PlayerScreen(
         )
     }
 }
+@Composable
+private fun SleepTimerDialog(
+    initialMinutes: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit,
+) {
+    val initial = if (initialMinutes > 0) initialMinutes else 30
+    var hours by remember { mutableIntStateOf((initial / 60).coerceIn(0, 12)) }
+    var minutes by remember { mutableIntStateOf(initial % 60) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("睡眠定时") },
+        text = {
+            Column {
+                Text(
+                    "上下滑动选择时间，到点自动暂停播放。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NumberWheel(
+                        value = hours,
+                        range = 0..12,
+                        onChange = { hours = it },
+                    )
+                    Text("小时", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.width(12.dp))
+                    NumberWheel(
+                        value = minutes,
+                        range = 0..59,
+                        onChange = { minutes = it },
+                    )
+                    Text("分钟", style = MaterialTheme.typography.bodyMedium)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "0 小时 0 分钟 = 关闭定时",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(hours * 60 + minutes) }) { Text("开始") }
+        },
+        dismissButton = {
+            if (initialMinutes > 0) {
+                TextButton(onClick = { onConfirm(0) }) { Text("关闭定时") }
+            } else {
+                TextButton(onClick = onDismiss) { Text("取消") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun NumberWheel(
+    value: Int,
+    range: IntRange,
+    onChange: (Int) -> Unit,
+) {
+    AndroidView(
+        factory = { ctx ->
+            NumberPicker(ctx).apply {
+                minValue = range.first
+                maxValue = range.last
+                wrapSelectorWheel = true
+                setFormatter { String.format(Locale.US, "%02d", it) }
+                this.value = value
+                setOnValueChangedListener { _, _, newValue -> onChange(newValue) }
+                if (Build.VERSION.SDK_INT >= 29) {
+                    setTextColor(android.graphics.Color.WHITE)
+                }
+            }
+        },
+        update = { picker ->
+            if (picker.value != value) picker.value = value
+        },
+        modifier = Modifier.width(84.dp).height(168.dp),
+    )
+}
+
 /** SF-B41: save the current video frame to Pictures/SubFlow. */
 private fun saveScreenshotToGallery(
     context: Context,
@@ -1513,7 +1593,7 @@ private data class TrackUi(
     val canScreenshot: Boolean,
     val onLock: () -> Unit,
     val sleepMinutes: Int,
-    val onCycleSleep: () -> Unit,
+    val onSleepTimer: () -> Unit,
 )
 
 /** One playlist entry with a title so the notification / lock screen can show it. */
@@ -1621,19 +1701,19 @@ private fun MoreBody(
         SettingRow(
             title = "睡眠定时",
             value = if (tracks.sleepMinutes <= 0) "关闭" else tracks.sleepMinutes.toString() + " 分钟",
-            onClick = tracks.onCycleSleep,
+            onClick = tracks.onSleepTimer,
         )
         SettingRow(title = "锁定触控", onClick = tracks.onLock)
-        SettingRow(title = "字幕提前 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs - 100) })
-        SettingRow(title = "字幕延后 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs + 100) })
-        SettingRow(
-            title = "字幕延迟归零",
-            value = String.format(java.util.Locale.US, "%+.1f s", videoDelayMs / 1000f),
-            onClick = { onVideoDelayChange(0) },
-        )
         ToggleRow("后台播放", backgroundPlayback, onBackgroundChange)
 
         SectionLabel("字幕")
+        SettingRow("字幕提前 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs - 100) })
+        SettingRow("字幕延后 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs + 100) })
+        SettingRow(
+            title = "本视频字幕延迟",
+            value = String.format(java.util.Locale.US, "%+.1f s", videoDelayMs / 1000f),
+            onClick = { onVideoDelayChange(0) },
+        )
         SettingRow("字幕样式与偏移", onClick = onOpenStyle)
         SettingRow("翻译字幕", enabled = hasSubtitles, onClick = onTranslate)
         SettingRow("导出 SRT", enabled = hasSubtitles, onClick = onExport)
