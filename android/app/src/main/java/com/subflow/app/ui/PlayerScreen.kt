@@ -232,6 +232,7 @@ fun PlayerScreen(
         context.getSystemService(AUDIO_SERVICE) as AudioManager
     }
     var backgroundPlayback by remember { mutableStateOf(stateStore.backgroundPlayback) }
+    var endAction by remember { mutableIntStateOf(stateStore.endAction) }
     var speed by remember(currentUri) {
         mutableStateOf(stateStore.speed(currentUri.toString()))
     }
@@ -370,6 +371,18 @@ fun PlayerScreen(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     playbackError = null
+                }
+                if (playbackState == Player.STATE_ENDED) {
+                    when (endAction) {
+                        1 -> if (exoPlayer.hasNextMediaItem()) {
+                            exoPlayer.seekToNextMediaItem()
+                            exoPlayer.play()
+                        }
+                        2 -> {
+                            exoPlayer.seekTo(0L)
+                            exoPlayer.play()
+                        }
+                    }
                 }
             }
 
@@ -819,6 +832,11 @@ fun PlayerScreen(
         canScreenshot = !isAudioOnly,
         sleepMinutes = sleepMinutes,
         onSleepTimer = { showSleepPicker = true },
+        endAction = endAction,
+        onCycleEndAction = {
+            endAction = (endAction + 1) % 3
+            stateStore.endAction = endAction
+        },
         onSeek = { showSeekDialog = true },
         directionLocked = directionLocked,
         onDirectionLock = { setDirectionLock(it) },
@@ -2043,6 +2061,8 @@ private data class TrackUi(
     val canScreenshot: Boolean,
     val sleepMinutes: Int,
     val onSleepTimer: () -> Unit,
+    val endAction: Int,
+    val onCycleEndAction: () -> Unit,
     val onSeek: () -> Unit,
     val directionLocked: Boolean,
     val onDirectionLock: (Boolean) -> Unit,
@@ -2155,6 +2175,15 @@ private fun MoreBody(
             title = "定时关闭",
             value = if (tracks.sleepMinutes <= 0) "关闭" else tracks.sleepMinutes.toString() + " 分钟",
             onClick = tracks.onSleepTimer,
+        )
+        SettingRow(
+            title = "播放结束",
+            value = when (tracks.endAction) {
+                1 -> "下一集"
+                2 -> "单集循环"
+                else -> "暂停"
+            },
+            onClick = tracks.onCycleEndAction,
         )
         ToggleRow("锁定方向", tracks.directionLocked, tracks.onDirectionLock)
         ToggleRow("后台播放", backgroundPlayback, onBackgroundChange)

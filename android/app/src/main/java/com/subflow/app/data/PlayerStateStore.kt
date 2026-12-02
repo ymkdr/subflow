@@ -19,6 +19,11 @@ class PlayerStateStore(context: Context) {
         get() = prefs.getBoolean("background_playback", false)
         set(value) = prefs.edit().putBoolean("background_playback", value).apply()
 
+    /** 0 = pause, 1 = play next, 2 = loop this item. */
+    var endAction: Int
+        get() = prefs.getInt("end_action", 0)
+        set(value) = prefs.edit().putInt("end_action", value).apply()
+
     /** Ask for POST_NOTIFICATIONS only once; repeated dialogs feel broken. */
     var notificationPermissionAsked: Boolean
         get() = prefs.getBoolean("notification_permission_asked", false)
