@@ -79,6 +79,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -189,6 +190,7 @@ fun PlayerScreen(
     playlists: List<LibraryPlaylist> = emptyList(),
     onToggleFavorite: (String, String) -> Unit = { _, _ -> },
     onAddToPlaylist: (String, String) -> Unit = { _, _ -> },
+    onCreatePlaylistAndAdd: (String, String) -> Unit = { _, _ -> },
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -273,6 +275,7 @@ fun PlayerScreen(
     var showSleepPicker by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var showPlaylistPicker by remember { mutableStateOf(false) }
+    var newPlaylistName by remember { mutableStateOf("") }
     var queueRepeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
     var queueShuffle by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -539,11 +542,20 @@ fun PlayerScreen(
         controlsVisible = false
     }
 
+    fun leavePlayer() {
+        // Restore the shell orientation before navigating; doing it only in
+        // onDispose showed a frame of landscape Home before it rotated back.
+        runCatching {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        onBack()
+    }
+
     BackHandler {
         // Stop first so the decoder is released before the transition starts;
         // leaving release() to onDispose made the back navigation stutter.
         runCatching { exoPlayer.stop() }
-        onBack()
+        leavePlayer()
     }
 
     val subtitlePicker = rememberLauncherForActivityResult(
@@ -1018,8 +1030,8 @@ fun PlayerScreen(
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
                     .padding(
-                        end = 8.dp,
-                        bottom = if (isLandscape) 64.dp else 104.dp,
+                        end = 10.dp,
+                        bottom = if (isLandscape) 88.dp else 176.dp,
                     )
                     .background(Color.Black.copy(alpha = 0.32f), CircleShape),
             ) {
@@ -1088,7 +1100,7 @@ fun PlayerScreen(
         ) {
             IconButton(onClick = {
                 exoPlayer.pause()
-                onBack()
+                leavePlayer()
             }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
             }
@@ -1451,34 +1463,56 @@ fun PlayerScreen(
             onDismissRequest = { showPlaylistPicker = false },
             title = { Text("加入播放列表") },
             text = {
-                if (playlists.isEmpty()) {
-                    Text("还没有播放列表，先到媒体库「列表」里新建一个。")
-                } else {
-                    Column {
-                        playlists.forEach { playlist ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        onAddToPlaylist(playlist.id, currentUri.toString())
-                                        showPlaylistPicker = false
-                                    }
-                                    .padding(vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    playlist.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    playlist.uris.size.toString() + " 个",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                Column {
+                    if (playlists.isEmpty()) {
+                        Text(
+                            "还没有播放列表，可以在下面直接新建。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    playlists.forEach { playlist ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onAddToPlaylist(playlist.id, currentUri.toString())
+                                    showPlaylistPicker = false
+                                }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                playlist.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                playlist.uris.size.toString() + " 个",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = newPlaylistName,
+                        onValueChange = { newPlaylistName = it },
+                        label = { Text("新建播放列表") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    TextButton(
+                        enabled = newPlaylistName.isNotBlank(),
+                        onClick = {
+                            onCreatePlaylistAndAdd(
+                                newPlaylistName.trim(),
+                                currentUri.toString(),
+                            )
+                            newPlaylistName = ""
+                            showPlaylistPicker = false
+                        },
+                    ) { Text("新建并加入") }
                 }
             },
             confirmButton = {},
@@ -1715,8 +1749,6 @@ private fun QueueBody(
     repeatMode: Int,
     shuffleEnabled: Boolean,
     onPlayIndex: (Int) -> Unit,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
     onToggleFavorite: () -> Unit,
     onMode: (Int) -> Unit,
     onAddToPlaylist: () -> Unit,
@@ -1730,14 +1762,37 @@ private fun QueueBody(
             .padding(bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        SectionLabel("播放模式", first = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(
+                selected = repeatMode == Player.REPEAT_MODE_OFF && !shuffleEnabled,
+                onClick = { onMode(0) },
+                label = { Text("顺序") },
+            )
+            FilterChip(
+                selected = shuffleEnabled,
+                onClick = { onMode(1) },
+                label = { Text("随机") },
+            )
+            FilterChip(
+                selected = repeatMode == Player.REPEAT_MODE_ONE && !shuffleEnabled,
+                onClick = { onMode(2) },
+                label = { Text("单曲循环") },
+            )
+        }
+
+        SectionLabel("操作")
+        ToggleRow("收藏本视频", isFavorite, { onToggleFavorite() })
+        SettingRow("加入播放列表", onClick = onAddToPlaylist)
+
+        SectionLabel("同目录队列")
         Text(
-            if (queue.isEmpty()) "同目录没有其他视频" else "同目录 · " +
+            if (queue.isEmpty()) "同目录没有其他视频" else "第 " +
                 (queueIndex + 1).coerceAtLeast(1) + "/" + queue.size,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (queue.isEmpty()) {
-            Spacer(Modifier.height(8.dp))
             Text(
                 "当前文件不在媒体库目录里，所以没有自动队列。",
                 style = MaterialTheme.typography.bodySmall,
@@ -1778,39 +1833,9 @@ private fun QueueBody(
                 }
             }
         }
-
-        SectionLabel("跳转")
-        SettingRow("上一集", enabled = queueIndex > 0, onClick = onPrev)
-        SettingRow(
-            "下一集",
-            enabled = queueIndex >= 0 && queueIndex < queue.lastIndex,
-            onClick = onNext,
-        )
-
-        SectionLabel("播放模式")
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(
-                selected = repeatMode == Player.REPEAT_MODE_OFF && !shuffleEnabled,
-                onClick = { onMode(0) },
-                label = { Text("顺序") },
-            )
-            FilterChip(
-                selected = shuffleEnabled,
-                onClick = { onMode(1) },
-                label = { Text("随机") },
-            )
-            FilterChip(
-                selected = repeatMode == Player.REPEAT_MODE_ONE && !shuffleEnabled,
-                onClick = { onMode(2) },
-                label = { Text("单曲循环") },
-            )
-        }
-
-        SectionLabel("操作")
-        ToggleRow("收藏本视频", isFavorite, { onToggleFavorite() })
-        SettingRow("加入播放列表", onClick = onAddToPlaylist)
     }
 }
+
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1843,8 +1868,8 @@ private fun PlayerQueueSheet(
             Spacer(Modifier.height(6.dp))
             QueueBody(
                 queue, queueIndex, isFavorite, repeatMode, shuffleEnabled,
-                onPlayIndex, onPrev, onNext, onToggleFavorite, onMode,
-                onAddToPlaylist, compact = false,
+                onPlayIndex, onToggleFavorite, onMode, onAddToPlaylist,
+                compact = false,
             )
         }
     }
@@ -1905,8 +1930,8 @@ private fun PlayerQueuePanel(
                         Spacer(Modifier.height(6.dp))
                         QueueBody(
                             queue, queueIndex, isFavorite, repeatMode, shuffleEnabled,
-                            onPlayIndex, onPrev, onNext, onToggleFavorite, onMode,
-                            onAddToPlaylist, compact = true,
+                            onPlayIndex, onToggleFavorite, onMode, onAddToPlaylist,
+                            compact = true,
                         )
                     }
                 }
