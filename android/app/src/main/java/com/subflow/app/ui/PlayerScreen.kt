@@ -79,6 +79,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -237,6 +238,9 @@ fun PlayerScreen(
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var mirrored by remember { mutableStateOf(false) }
     var videoScale by remember { mutableStateOf(1f) }
+    var videoOffsetX by remember { mutableStateOf(0f) }
+    var videoOffsetY by remember { mutableStateOf(0f) }
+    var zoomMode by remember { mutableStateOf(false) }
     var gestureHint by remember { mutableStateOf<String?>(null) }
     var gestureSeekMs by remember { mutableStateOf<Long?>(null) }
     var boosting by remember { mutableStateOf(false) }
@@ -980,6 +984,8 @@ fun PlayerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer(
+                    translationX = videoOffsetX,
+                    translationY = videoOffsetY,
                     scaleX = (if (mirrored) -1f else 1f) * videoScale,
                     scaleY = videoScale,
                 ),
@@ -1532,7 +1538,7 @@ fun PlayerScreen(
                 mirrored = mirrored,
                 onMirroredChange = { mirrored = it },
                 videoScale = videoScale,
-                onVideoScaleChange = { videoScale = it },
+                onAdjustVideo = { zoomMode = true },
                 pipRatioIndex = pipRatioIndex,
                 onPipRatioChange = { pipRatioIndex = it },
                 hasSubtitles = cues.isNotEmpty(),
@@ -1561,7 +1567,7 @@ fun PlayerScreen(
             mirrored = mirrored,
             onMirroredChange = { mirrored = it },
             videoScale = videoScale,
-            onVideoScaleChange = { videoScale = it },
+            onAdjustVideo = { zoomMode = true },
             pipRatioIndex = pipRatioIndex,
             onPipRatioChange = { pipRatioIndex = it },
             hasSubtitles = cues.isNotEmpty(),
@@ -1736,6 +1742,69 @@ fun PlayerScreen(
             },
             onDismiss = { showEditor = false },
         )
+    }
+
+    if (zoomMode) {
+        Dialog(
+            onDismissRequest = { zoomMode = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+            DisposableEffect(dialogWindow) {
+                dialogWindow?.let { window ->
+                    window.setDimAmount(0f)
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                    WindowCompat.setDecorFitsSystemWindows(window, false)
+                }
+                onDispose { }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.001f))
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            videoScale = (videoScale * zoom).coerceIn(1f, 3f)
+                            videoOffsetX = (videoOffsetX + pan.x).coerceIn(
+                                -screenWidthPx,
+                                screenWidthPx,
+                            )
+                            videoOffsetY = (videoOffsetY + pan.y).coerceIn(
+                                -screenHeightPx,
+                                screenHeightPx,
+                            )
+                        }
+                    },
+            ) {
+                Text(
+                    "双指缩放 · 拖动画面",
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 24.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            videoScale = 1f
+                            videoOffsetX = 0f
+                            videoOffsetY = 0f
+                        },
+                    ) { Text("还原") }
+                    Button(onClick = { zoomMode = false }) { Text("完成") }
+                }
+            }
+        }
     }
 
     if (showSeekDialog) {
@@ -2228,7 +2297,7 @@ private fun MoreBody(
     mirrored: Boolean,
     onMirroredChange: (Boolean) -> Unit,
     videoScale: Float,
-    onVideoScaleChange: (Float) -> Unit,
+    onAdjustVideo: () -> Unit,
     pipRatioIndex: Int,
     onPipRatioChange: (Int) -> Unit,
     hasSubtitles: Boolean,
@@ -2268,11 +2337,7 @@ private fun MoreBody(
         SettingRow(
             title = "画面缩放",
             value = (videoScale * 100).toInt().toString() + "%",
-            onClick = {
-                val steps = listOf(1f, 1.25f, 1.5f, 2f)
-                val idx = steps.indexOfFirst { it >= videoScale - 0.01f }
-                onVideoScaleChange(steps[(idx + 1) % steps.size])
-            },
+            onClick = onAdjustVideo,
         )
         SettingRow(
             title = "小窗比例",
@@ -2422,7 +2487,7 @@ private fun PlayerMoreSheet(
     mirrored: Boolean,
     onMirroredChange: (Boolean) -> Unit,
     videoScale: Float,
-    onVideoScaleChange: (Float) -> Unit,
+    onAdjustVideo: () -> Unit,
     pipRatioIndex: Int,
     onPipRatioChange: (Int) -> Unit,
     hasSubtitles: Boolean,
@@ -2442,7 +2507,7 @@ private fun PlayerMoreSheet(
         MoreBody(
             speed, onSpeedChange, tracks, videoDelayMs, onVideoDelayChange,
             resizeMode, onResizeModeChange, mirrored, onMirroredChange,
-            videoScale, onVideoScaleChange,
+            videoScale, onAdjustVideo,
             pipRatioIndex, onPipRatioChange, hasSubtitles,
             onOpenStyle, onTranslate, onExport,
             backgroundPlayback, onBackgroundChange,
@@ -2464,7 +2529,7 @@ private fun PlayerMorePanel(
     mirrored: Boolean,
     onMirroredChange: (Boolean) -> Unit,
     videoScale: Float,
-    onVideoScaleChange: (Float) -> Unit,
+    onAdjustVideo: () -> Unit,
     pipRatioIndex: Int,
     onPipRatioChange: (Int) -> Unit,
     hasSubtitles: Boolean,
@@ -2524,7 +2589,7 @@ private fun PlayerMorePanel(
                         MoreBody(
                             speed, onSpeedChange, tracks, videoDelayMs, onVideoDelayChange,
                             resizeMode, onResizeModeChange, mirrored, onMirroredChange,
-                            videoScale, onVideoScaleChange,
+                            videoScale, onAdjustVideo,
                             pipRatioIndex, onPipRatioChange, hasSubtitles,
                             onOpenStyle, onTranslate, onExport,
                             backgroundPlayback, onBackgroundChange,
