@@ -2,9 +2,11 @@ package com.subflow.app.ui.library
 
 import com.subflow.app.ui.components.appCard
 
-import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,36 +14,48 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.subflow.app.data.SavedSubtitleProject
 import com.subflow.app.data.library.LibraryData
+import com.subflow.app.data.library.LibraryPlaylist
 import com.subflow.app.data.library.LibraryVideo
+import kotlin.math.roundToInt
 
 private enum class LibrarySection(val label: String) {
     PROJECTS("字幕"),
@@ -51,20 +65,42 @@ private enum class LibrarySection(val label: String) {
 }
 
 /**
- * Media library skeleton (batch 1). Real fingerprinting, folder browsing,
- * file operations and series inference arrive in batch 3 (SF-B48/B49/B50/B54/B55).
+ * Media library: saved subtitle projects, editable playlists, favorites and
+ * watch history. Playlists can be created, played, reordered by dragging and
+ * have items removed; favorites open directly in the player.
  */
 @Composable
 fun LibraryScreen(
     projects: List<SavedSubtitleProject>,
     library: LibraryData,
+    mediaName: (String) -> String,
     onBrowseFiles: () -> Unit,
     onOpenProject: (SavedSubtitleProject) -> Unit,
     onOpenVideo: (LibraryVideo) -> Unit,
+    onCreatePlaylist: (String) -> Unit,
+    onPlayUri: (String, String) -> Unit,
+    onRemoveFromPlaylist: (String, String) -> Unit,
+    onMovePlaylistItem: (String, Int, Int) -> Unit,
     onClearHistory: () -> Unit,
 ) {
     var section by remember { mutableStateOf(LibrarySection.PROJECTS) }
     var confirmClearHistory by remember { mutableStateOf(false) }
+    var openedPlaylistId by remember { mutableStateOf<String?>(null) }
+    var showCreatePlaylist by remember { mutableStateOf(false) }
+    var newPlaylistName by remember { mutableStateOf("") }
+
+    val openedPlaylist = library.playlists.firstOrNull { it.id == openedPlaylistId }
+    if (openedPlaylist != null) {
+        PlaylistDetail(
+            playlist = openedPlaylist,
+            mediaName = mediaName,
+            onBack = { openedPlaylistId = null },
+            onPlay = onPlayUri,
+            onRemove = { uri -> onRemoveFromPlaylist(openedPlaylist.id, uri) },
+            onMove = { from, to -> onMovePlaylistItem(openedPlaylist.id, from, to) },
+        )
+        return
+    }
 
     Column(
         modifier = Modifier
@@ -127,10 +163,17 @@ fun LibraryScreen(
             }
 
             LibrarySection.PLAYLISTS -> {
+                OutlinedButton(
+                    onClick = { showCreatePlaylist = true },
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("新建播放列表")
+                }
+                Spacer(Modifier.height(10.dp))
                 if (library.playlists.isEmpty()) {
                     EmptyBlock(
                         title = "还没有播放列表",
-                        hint = "播放列表会按文件夹和集数自动建；现在先用文件浏览打开。",
+                        hint = "点「新建播放列表」建一个，之后在播放页也能把视频加进来。",
                         action = null,
                         onAction = {},
                     )
@@ -138,10 +181,9 @@ fun LibraryScreen(
                     library.playlists.forEach { playlist ->
                         LibraryRow(
                             title = playlist.name,
-                            subtitle = playlist.uris.size.toString() + " 个文件" +
-                                if (playlist.auto) " · 自动识别" else " · 手动",
+                            subtitle = playlist.uris.size.toString() + " 个文件 · 点开管理顺序",
                             badge = "列表",
-                            onClick = {},
+                            onClick = { openedPlaylistId = playlist.id },
                         )
                     }
                 }
@@ -151,17 +193,17 @@ fun LibraryScreen(
                 if (library.favorites.isEmpty()) {
                     EmptyBlock(
                         title = "还没有收藏",
-                        hint = "在文件页的 ⋮ 菜单里收藏；收藏不参与自动清理。",
+                        hint = "在文件页或播放页点收藏，条目会出现在这里。",
                         action = null,
                         onAction = {},
                     )
                 } else {
                     library.favorites.forEach { favorite ->
                         LibraryRow(
-                            title = favorite.name.ifBlank { "视频" },
-                            subtitle = "已收藏 · 不参与自动清理",
+                            title = favorite.name.ifBlank { mediaName(favorite.uri).ifBlank { "视频" } },
+                            subtitle = "已收藏 · 点开播放",
                             badge = "收藏",
-                            onClick = {},
+                            onClick = { onPlayUri(favorite.uri, favorite.name.ifBlank { mediaName(favorite.uri) }) },
                         )
                     }
                 }
@@ -198,6 +240,34 @@ fun LibraryScreen(
         Spacer(Modifier.height(40.dp))
     }
 
+    if (showCreatePlaylist) {
+        AlertDialog(
+            onDismissRequest = { showCreatePlaylist = false },
+            title = { Text("新建播放列表") },
+            text = {
+                OutlinedTextField(
+                    value = newPlaylistName,
+                    onValueChange = { newPlaylistName = it },
+                    label = { Text("名称") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = newPlaylistName.isNotBlank(),
+                    onClick = {
+                        onCreatePlaylist(newPlaylistName.trim())
+                        newPlaylistName = ""
+                        showCreatePlaylist = false
+                    },
+                ) { Text("创建") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreatePlaylist = false }) { Text("取消") }
+            },
+        )
+    }
+
     if (confirmClearHistory) {
         AlertDialog(
             onDismissRequest = { confirmClearHistory = false },
@@ -213,6 +283,132 @@ fun LibraryScreen(
                 TextButton(onClick = { confirmClearHistory = false }) { Text("取消") }
             },
         )
+    }
+}
+
+@Composable
+private fun PlaylistDetail(
+    playlist: LibraryPlaylist,
+    mediaName: (String) -> String,
+    onBack: () -> Unit,
+    onPlay: (String, String) -> Unit,
+    onRemove: (String) -> Unit,
+    onMove: (Int, Int) -> Unit,
+) {
+    BackHandler { onBack() }
+    var dragIndex by remember { mutableIntStateOf(-1) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val rowHeightPx = with(LocalDensity.current) { 64.dp.toPx() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp),
+    ) {
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    playlist.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    playlist.uris.size.toString() + " 个文件 · 长按拖动排序",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
+        if (playlist.uris.isEmpty()) {
+            EmptyBlock(
+                title = "列表是空的",
+                hint = "在文件页或播放页把这个视频加入列表。",
+                action = null,
+                onAction = {},
+            )
+        } else {
+            playlist.uris.forEachIndexed { index, uri ->
+                val name = mediaName(uri).ifBlank { uri.substringAfterLast('/') }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp)
+                        .graphicsLayer {
+                            translationY = if (index == dragIndex) dragOffset else 0f
+                        }
+                        .appCard(RoundedCornerShape(12.dp))
+                        .clickable { onPlay(uri, name) }
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .pointerInput(playlist.uris) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        dragIndex = index
+                                        dragOffset = 0f
+                                    },
+                                    onDrag = { change, amount ->
+                                        dragOffset += amount.y
+                                        change.consume()
+                                    },
+                                    onDragEnd = {
+                                        val shift = (dragOffset / rowHeightPx).roundToInt()
+                                        if (shift != 0 && dragIndex >= 0) {
+                                            val target = (dragIndex + shift)
+                                                .coerceIn(0, playlist.uris.lastIndex)
+                                            if (target != dragIndex) onMove(dragIndex, target)
+                                        }
+                                        dragIndex = -1
+                                        dragOffset = 0f
+                                    },
+                                    onDragCancel = {
+                                        dragIndex = -1
+                                        dragOffset = 0f
+                                    },
+                                )
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.DragHandle,
+                            contentDescription = "拖动排序",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            name.ifBlank { "视频" },
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "第 " + (index + 1) + " 个",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = { onRemove(uri) }) {
+                        Icon(Icons.Filled.Close, contentDescription = "从列表移除")
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(32.dp))
     }
 }
 
