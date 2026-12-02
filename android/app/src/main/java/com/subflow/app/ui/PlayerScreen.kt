@@ -67,6 +67,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.PictureInPicture
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -1340,6 +1341,12 @@ fun PlayerScreen(
             ) {
                 Icon(Icons.Filled.PictureInPicture, contentDescription = "画中画", tint = Color.White)
             }
+            IconButton(onClick = {
+                zoomMode = true
+                controlsVisible = true
+            }) {
+                Icon(Icons.Filled.ZoomIn, contentDescription = "画面缩放", tint = Color.White)
+            }
             IconButton(onClick = { showMore = true }) {
                 Icon(Icons.Filled.MoreVert, contentDescription = "更多", tint = Color.White)
             }
@@ -1564,6 +1571,11 @@ fun PlayerScreen(
                 onMirroredChange = { mirrored = it },
                 videoScale = videoScale,
                 onAdjustVideo = { zoomMode = true },
+                onCycleScale = {
+                    val steps = listOf(1f, 1.25f, 1.5f, 2f)
+                    val idx = steps.indexOfFirst { it >= videoScale - 0.01f }
+                    videoScale = steps[(idx + 1) % steps.size]
+                },
                 videoRatio = videoRatio,
                 onCycleVideoRatio = {
                     videoRatio = when (videoRatio) {
@@ -1604,6 +1616,11 @@ fun PlayerScreen(
             onMirroredChange = { mirrored = it },
             videoScale = videoScale,
             onAdjustVideo = { zoomMode = true },
+            onCycleScale = {
+                val steps = listOf(1f, 1.25f, 1.5f, 2f)
+                val idx = steps.indexOfFirst { it >= videoScale - 0.01f }
+                videoScale = steps[(idx + 1) % steps.size]
+            },
             videoRatio = videoRatio,
             onCycleVideoRatio = {
                 videoRatio = when (videoRatio) {
@@ -1852,7 +1869,9 @@ fun PlayerScreen(
 
     if (zoomMode) {
         Dialog(
-            onDismissRequest = { zoomMode = false },
+            // Only the 完成 button closes this layer; the tap that opened it
+            // must not be treated as an outside dismissal.
+            onDismissRequest = { },
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
             val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
@@ -2404,6 +2423,7 @@ private fun MoreBody(
     onMirroredChange: (Boolean) -> Unit,
     videoScale: Float,
     onAdjustVideo: () -> Unit,
+    onCycleScale: () -> Unit,
     videoRatio: Float?,
     onCycleVideoRatio: () -> Unit,
     onPrevCue: () -> Unit,
@@ -2448,8 +2468,9 @@ private fun MoreBody(
         SettingRow(
             title = "画面缩放",
             value = (videoScale * 100).toInt().toString() + "%",
-            onClick = onAdjustVideo,
+            onClick = onCycleScale,
         )
+        SettingRow("双指调整画面", onClick = onAdjustVideo)
         SettingRow(
             title = "画面比例",
             value = when (videoRatio) {
@@ -2611,6 +2632,7 @@ private fun PlayerMoreSheet(
     onMirroredChange: (Boolean) -> Unit,
     videoScale: Float,
     onAdjustVideo: () -> Unit,
+    onCycleScale: () -> Unit,
     videoRatio: Float?,
     onCycleVideoRatio: () -> Unit,
     onPrevCue: () -> Unit,
@@ -2635,7 +2657,7 @@ private fun PlayerMoreSheet(
         MoreBody(
             speed, onSpeedChange, tracks, videoDelayMs, onVideoDelayChange,
             resizeMode, onResizeModeChange, mirrored, onMirroredChange,
-            videoScale, onAdjustVideo, videoRatio, onCycleVideoRatio,
+            videoScale, onAdjustVideo, onCycleScale, videoRatio, onCycleVideoRatio,
             onPrevCue, onNextCue, onStats,
             pipRatioIndex, onPipRatioChange, hasSubtitles,
             onOpenStyle, onTranslate, onExport,
@@ -2659,6 +2681,7 @@ private fun PlayerMorePanel(
     onMirroredChange: (Boolean) -> Unit,
     videoScale: Float,
     onAdjustVideo: () -> Unit,
+    onCycleScale: () -> Unit,
     videoRatio: Float?,
     onCycleVideoRatio: () -> Unit,
     onPrevCue: () -> Unit,
@@ -2723,7 +2746,7 @@ private fun PlayerMorePanel(
                         MoreBody(
                             speed, onSpeedChange, tracks, videoDelayMs, onVideoDelayChange,
                             resizeMode, onResizeModeChange, mirrored, onMirroredChange,
-                            videoScale, onAdjustVideo, videoRatio, onCycleVideoRatio,
+                            videoScale, onAdjustVideo, onCycleScale, videoRatio, onCycleVideoRatio,
                             onPrevCue, onNextCue, onStats,
                             pipRatioIndex, onPipRatioChange, hasSubtitles,
                             onOpenStyle, onTranslate, onExport,
