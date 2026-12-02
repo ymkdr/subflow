@@ -48,7 +48,6 @@ import com.subflow.app.data.PlayerStateStore
 import com.subflow.app.data.library.LibraryData
 import com.subflow.app.data.library.LibraryStore
 import com.subflow.app.ui.files.FileBrowserScreen
-import com.subflow.app.ui.files.MediaMultiPickerScreen
 import com.subflow.app.ui.library.LibraryScreen
 import com.subflow.app.ui.nav.AppTab
 import com.subflow.app.ui.nav.SubFlowBottomBar
@@ -738,10 +737,33 @@ fun SubFlowApp() {
                 libraryData = libraryStore.clearHistory()
             },
         )
-        is AppScreen.MultiPicker -> MediaMultiPickerScreen(
-            title = if (current.playlistId == null) "添加收藏" else "添加到播放列表",
+        is AppScreen.MultiPicker -> FileBrowserScreen(
             onBack = { go(AppScreen.Library, forward = false) },
-            onConfirm = { chosen ->
+            pickForCollection = true,
+            favorites = libraryData.favorites.map { it.uri }.toSet(),
+            playlistNames = libraryData.playlists,
+            recentOpened = libraryData.history,
+            onToggleFavorite = { media ->
+                libraryData = libraryStore.toggleFavorite(
+                    media.uri.toString(),
+                    media.name,
+                )
+            },
+            onPlay = {},
+            onGenerate = {},
+            onAddToPlaylist = { playlistId, media ->
+                libraryData = libraryStore.addToPlaylist(playlistId, media.uri.toString())
+            },
+            onCreatePlaylist = { name, media ->
+                val updated = libraryStore.createPlaylist(name)
+                val id = updated.playlists.lastOrNull()?.id
+                libraryData = if (id != null) {
+                    libraryStore.addToPlaylist(id, media.uri.toString())
+                } else {
+                    updated
+                }
+            },
+            onPickMany = { chosen ->
                 var data = libraryData
                 val playlistId = current.playlistId
                 if (playlistId != null) {

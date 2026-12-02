@@ -10,8 +10,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -53,6 +56,7 @@ import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -201,6 +205,9 @@ fun FileBrowserScreen(
     pickForGenerate: Boolean = false,
     /** When true, tapping a file plays it right away instead of showing details. */
     pickForPlay: Boolean = false,
+    /** Rich multi-select mode used by playlists and favorites. */
+    pickForCollection: Boolean = false,
+    onPickMany: (List<LocalMedia>) -> Unit = {},
     favorites: Set<String>,
     playlistNames: List<LibraryPlaylist>,
     recentOpened: List<LibraryVideo>,
@@ -229,8 +236,22 @@ fun FileBrowserScreen(
     var detail by remember { mutableStateOf<MediaDetail?>(null) }
     var showPlaylists by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
+    var pickMany by remember { mutableStateOf(false) }
+    var chosen by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    fun toggleChosen(media: LocalMedia) {
+        val key = media.uri.toString()
+        chosen = if (key in chosen) chosen - key else chosen + key
+    }
+
+    fun enterSelection(media: LocalMedia) {
+        pickMany = true
+        toggleChosen(media)
+    }
+
     fun openOrPick(media: LocalMedia) {
         when {
+            pickForCollection && pickMany -> toggleChosen(media)
             pickForGenerate -> onGenerate(media)
             pickForPlay -> onPlay(media)
             else -> selected = media
@@ -249,6 +270,11 @@ fun FileBrowserScreen(
 
     // Edge-swipe/back must go up one directory (or out of an album) first.
     BackHandler {
+        if (pickMany) {
+            pickMany = false
+            chosen = emptySet()
+            return@BackHandler
+        }
         when {
             albumPath != null -> albumPath = null
             browseMode == BrowseMode.FOLDERS && dirPath.isNotBlank() ->
@@ -360,10 +386,19 @@ fun FileBrowserScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(title) },
+                title = {
+                    Text(
+                        if (pickMany) "已选 " + chosen.size + " 项" else title,
+                    )
+                },
                 navigationIcon = {
                     IconButton(
                         onClick = {
+                            if (pickMany) {
+                                pickMany = false
+                                chosen = emptySet()
+                                return@IconButton
+                            }
                             when {
                                 browseMode == BrowseMode.FOLDERS && dirPath.isNotBlank() -> {
                                     dirPath = dirPath.substringBeforeLast('/', "")
@@ -374,6 +409,25 @@ fun FileBrowserScreen(
                         },
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    if (pickForCollection) {
+                        if (pickMany) {
+                            TextButton(
+                                enabled = chosen.isNotEmpty(),
+                                onClick = {
+                                    val picked = items.filter {
+                                        it.uri.toString() in chosen
+                                    }
+                                    onPickMany(picked)
+                                    pickMany = false
+                                    chosen = emptySet()
+                                },
+                            ) { Text("加入 (" + chosen.size + ")") }
+                        } else {
+                            TextButton(onClick = { pickMany = true }) { Text("多选") }
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -518,6 +572,9 @@ fun FileBrowserScreen(
                                     showPlaylists = true
                                 },
                                 onClick = { openOrPick(it) },
+                                selectionMode = pickMany,
+                                selectedUris = chosen,
+                                onLongClick = { enterSelection(it) },
                             )
                         }
                     } else if (query.isNotBlank()) {
@@ -538,6 +595,9 @@ fun FileBrowserScreen(
                                     showPlaylists = true
                                 },
                                 onClick = { openOrPick(it) },
+                                selectionMode = pickMany,
+                                selectedUris = chosen,
+                                onLongClick = { enterSelection(it) },
                             )
                         }
                     } else if (albums.isEmpty()) {
@@ -604,6 +664,9 @@ fun FileBrowserScreen(
                                     imageLoader = imageLoader,
                                     favorite = favorites.contains(media.uri.toString()),
                                     onClick = { openOrPick(media) },
+                                    selectionMode = pickMany,
+                                    selected = media.uri.toString() in chosen,
+                                    onLongClick = { enterSelection(media) },
                                 )
                             }
                         }
@@ -631,6 +694,9 @@ fun FileBrowserScreen(
                                         showPlaylists = true
                                     },
                                     onClick = { openOrPick(media) },
+                                    selectionMode = pickMany,
+                                    selected = media.uri.toString() in chosen,
+                                    onLongClick = { enterSelection(media) },
                                 )
                             }
                         }
@@ -717,6 +783,9 @@ private fun FileCollection(
     onToggleFavorite: (LocalMedia) -> Unit,
     onOpenPlaylist: (LocalMedia) -> Unit,
     onClick: (LocalMedia) -> Unit,
+    selectionMode: Boolean = false,
+    selectedUris: Set<String> = emptySet(),
+    onLongClick: (LocalMedia) -> Unit = {},
 ) {
     if (gridView) {
         LazyVerticalGrid(
@@ -733,6 +802,9 @@ private fun FileCollection(
                     imageLoader = imageLoader,
                     favorite = favorites.contains(media.uri.toString()),
                     onClick = { onClick(media) },
+                    selectionMode = selectionMode,
+                    selected = media.uri.toString() in selectedUris,
+                    onLongClick = { onLongClick(media) },
                 )
             }
         }
@@ -746,6 +818,9 @@ private fun FileCollection(
                     onToggleFavorite = { onToggleFavorite(media) },
                     onOpenPlaylist = { onOpenPlaylist(media) },
                     onClick = { onClick(media) },
+                    selectionMode = selectionMode,
+                    selected = media.uri.toString() in selectedUris,
+                    onLongClick = { onLongClick(media) },
                 )
             }
         }
@@ -1081,6 +1156,7 @@ private fun FolderRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FileRow(
     media: LocalMedia,
@@ -1089,6 +1165,9 @@ private fun FileRow(
     onToggleFavorite: () -> Unit,
     onOpenPlaylist: () -> Unit,
     onClick: () -> Unit,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onLongClick: () -> Unit = {},
 ) {
     Row(
         modifier = Modifier
@@ -1096,10 +1175,24 @@ private fun FileRow(
             .padding(horizontal = 16.dp, vertical = 5.dp)
             .defaultMinSize(minHeight = 64.dp)
             .appCard(RoundedCornerShape(14.dp))
-            .clickable { onClick() }
+            .then(
+                if (selected) {
+                    Modifier.background(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        RoundedCornerShape(14.dp),
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selectionMode) {
+            Checkbox(checked = selected, onCheckedChange = { onClick() })
+            Spacer(Modifier.width(4.dp))
+        }
         Box(
             modifier = Modifier
                 .size(56.dp)
@@ -1135,7 +1228,7 @@ private fun FileRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        IconButton(onClick = onToggleFavorite) {
+        if (!selectionMode) IconButton(onClick = onToggleFavorite) {
             Icon(
                 if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                 contentDescription = if (favorite) "取消收藏" else "收藏",
@@ -1143,7 +1236,7 @@ private fun FileRow(
                 else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        IconButton(onClick = onOpenPlaylist) {
+        if (!selectionMode) IconButton(onClick = onOpenPlaylist) {
             Icon(
                 Icons.Filled.PlaylistAdd,
                 contentDescription = "加入播放列表",
@@ -1153,17 +1246,31 @@ private fun FileRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GridCell(
     media: LocalMedia,
     imageLoader: coil.ImageLoader,
     favorite: Boolean,
     onClick: () -> Unit,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onLongClick: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
             .appCard(RoundedCornerShape(14.dp))
-            .clickable { onClick() }
+            .then(
+                if (selected) {
+                    Modifier.background(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        RoundedCornerShape(14.dp),
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(6.dp),
     ) {
         Box(
@@ -1184,6 +1291,17 @@ private fun GridCell(
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (selectionMode && selected) {
+                Icon(
+                    Icons.Filled.CheckCircle,
+                    contentDescription = "已选",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .size(24.dp),
                 )
             }
             Row(
