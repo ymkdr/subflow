@@ -48,6 +48,7 @@ import com.subflow.app.data.PlayerStateStore
 import com.subflow.app.data.library.LibraryData
 import com.subflow.app.data.library.LibraryStore
 import com.subflow.app.ui.files.FileBrowserScreen
+import com.subflow.app.ui.files.MediaMultiPickerScreen
 import com.subflow.app.ui.library.LibraryScreen
 import com.subflow.app.ui.nav.AppTab
 import com.subflow.app.ui.nav.SubFlowBottomBar
@@ -107,6 +108,7 @@ private sealed interface AppScreen {
     data object About : AppScreen
     data class Picker(val mode: PickMode) : AppScreen
     data class Result(val name: String, val cues: List<SubtitleCue>) : AppScreen
+    data class MultiPicker(val playlistId: String?) : AppScreen
 }
 
 @Composable
@@ -379,6 +381,7 @@ fun SubFlowApp() {
         is AppScreen.FileBrowser ->
             if (browserBackTo is AppScreen.Library) AppTab.LIBRARY else AppTab.HOME
         is AppScreen.Picker, is AppScreen.Result, is AppScreen.Overlay -> AppTab.HOME
+        is AppScreen.MultiPicker -> AppTab.LIBRARY
         else -> AppTab.SETTINGS
     }
 
@@ -399,7 +402,8 @@ fun SubFlowApp() {
         screen is AppScreen.About ||
         screen is AppScreen.Models ||
         screen is AppScreen.Result ||
-        screen is AppScreen.Overlay
+        screen is AppScreen.Overlay ||
+        screen is AppScreen.MultiPicker
 
     // The player renders above the shell so entering it never resizes the
     // shell (that resize was the "jump"). Keep the last content screen behind.
@@ -426,6 +430,7 @@ fun SubFlowApp() {
         is AppScreen.Models,
         is AppScreen.Result,
         is AppScreen.Overlay,
+        is AppScreen.MultiPicker,
         -> true
         else -> false
     }
@@ -499,16 +504,10 @@ fun SubFlowApp() {
                             if (forward) -width else width
                         } + fadeOut(tween(140)))
                 }
-                // Second-level pages (settings subpages, file browser, results)
-                // also need a visible transition when going back; keep it
-                // horizontal so it never reads as the old "jump up".
+                // Deep pages use a short crossfade. Sliding whole screens was
+                // visibly janky on the phone, and the bar height never changes.
                 contentPage(initialState) && contentPage(targetState) -> {
-                    (slideInHorizontally(tween(240)) { width ->
-                        if (forward) width else -width
-                    } + fadeIn(tween(160))) togetherWith
-                        (slideOutHorizontally(tween(240)) { width ->
-                            if (forward) -width else width
-                        } + fadeOut(tween(140)))
+                    fadeIn(tween(200)) togetherWith fadeOut(tween(160))
                 }
                 else -> fadeIn(tween(180)) togetherWith fadeOut(tween(140))
             }
@@ -713,7 +712,11 @@ fun SubFlowApp() {
                 go(AppScreen.Player(Uri.parse(video.uri), video.name))
             },
             onCreatePlaylist = { name ->
-                libraryData = libraryStore.createPlaylist(name)
+                val updated = libraryStore.createPlaylist(name)
+                libraryData = updated
+                updated.playlists.lastOrNull()?.id?.let { id ->
+                    go(AppScreen.MultiPicker(id))
+                }
             },
             onPlayUri = { uri, name ->
                 playerBackTo = AppScreen.Library
@@ -725,8 +728,36 @@ fun SubFlowApp() {
             onMovePlaylistItem = { playlistId, from, to ->
                 libraryData = libraryStore.movePlaylistItem(playlistId, from, to)
             },
+            onAddToPlaylistFiles = { playlistId ->
+                go(AppScreen.MultiPicker(playlistId))
+            },
+            onAddFavoriteFiles = {
+                go(AppScreen.MultiPicker(null))
+            },
             onClearHistory = {
                 libraryData = libraryStore.clearHistory()
+            },
+        )
+        is AppScreen.MultiPicker -> MediaMultiPickerScreen(
+            title = if (current.playlistId == null) "添加收藏" else "添加到播放列表",
+            onBack = { go(AppScreen.Library, forward = false) },
+            onConfirm = { chosen ->
+                var data = libraryData
+                val playlistId = current.playlistId
+                if (playlistId != null) {
+                    chosen.forEach { media ->
+                        data = libraryStore.addToPlaylist(playlistId, media.uri.toString())
+                    }
+                } else {
+                    chosen.forEach { media ->
+                        val uri = media.uri.toString()
+                        if (data.favorites.none { it.uri == uri }) {
+                            data = libraryStore.toggleFavorite(uri, media.name)
+                        }
+                    }
+                }
+                libraryData = data
+                go(AppScreen.Library, forward = false)
             },
         )
         AppScreen.FileBrowser -> FileBrowserScreen(
@@ -972,6 +1003,15 @@ fun SubFlowApp() {
                     },
                     onAddToPlaylist = { playlistId, uri ->
                         libraryData = libraryStore.addToPlaylist(playlistId, uri)
+                    },
+                    onCreatePlaylistAndAdd = { name, uri ->
+                        val updated = libraryStore.createPlaylist(name)
+                        val id = updated.playlists.lastOrNull()?.id
+                        libraryData = if (id != null) {
+                            libraryStore.addToPlaylist(id, uri)
+                        } else {
+                            updated
+                        }
                     },
                     onBack = {
                         recentProjects = SubtitleProjectStore.list(context)

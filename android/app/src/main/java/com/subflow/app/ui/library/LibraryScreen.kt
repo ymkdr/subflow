@@ -81,6 +81,8 @@ fun LibraryScreen(
     onPlayUri: (String, String) -> Unit,
     onRemoveFromPlaylist: (String, String) -> Unit,
     onMovePlaylistItem: (String, Int, Int) -> Unit,
+    onAddToPlaylistFiles: (String) -> Unit,
+    onAddFavoriteFiles: () -> Unit,
     onClearHistory: () -> Unit,
 ) {
     var section by remember { mutableStateOf(LibrarySection.PROJECTS) }
@@ -98,6 +100,7 @@ fun LibraryScreen(
             onPlay = onPlayUri,
             onRemove = { uri -> onRemoveFromPlaylist(openedPlaylist.id, uri) },
             onMove = { from, to -> onMovePlaylistItem(openedPlaylist.id, from, to) },
+            onAddFiles = { onAddToPlaylistFiles(openedPlaylist.id) },
         )
         return
     }
@@ -181,7 +184,7 @@ fun LibraryScreen(
                     library.playlists.forEach { playlist ->
                         LibraryRow(
                             title = playlist.name,
-                            subtitle = playlist.uris.size.toString() + " 个文件 · 点开管理顺序",
+                            subtitle = playlist.uris.size.toString() + " 个文件",
                             badge = "列表",
                             onClick = { openedPlaylistId = playlist.id },
                         )
@@ -190,6 +193,13 @@ fun LibraryScreen(
             }
 
             LibrarySection.FAVORITES -> {
+                OutlinedButton(
+                    onClick = onAddFavoriteFiles,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("添加收藏")
+                }
+                Spacer(Modifier.height(10.dp))
                 if (library.favorites.isEmpty()) {
                     EmptyBlock(
                         title = "还没有收藏",
@@ -294,6 +304,7 @@ private fun PlaylistDetail(
     onPlay: (String, String) -> Unit,
     onRemove: (String) -> Unit,
     onMove: (Int, Int) -> Unit,
+    onAddFiles: () -> Unit,
 ) {
     BackHandler { onBack() }
     var dragIndex by remember { mutableIntStateOf(-1) }
@@ -326,6 +337,13 @@ private fun PlaylistDetail(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = onAddFiles,
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+        ) {
+            Text("添加文件")
         }
         Spacer(Modifier.height(10.dp))
 
