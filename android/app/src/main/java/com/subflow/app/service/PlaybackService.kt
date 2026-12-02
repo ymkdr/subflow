@@ -2,6 +2,8 @@ package com.subflow.app.service
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
@@ -12,6 +14,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.subflow.app.MainActivity
 import com.subflow.app.R
+import com.subflow.app.data.SleepTimerHub
 
 /**
  * SF-B04: the single owner of playback.
@@ -25,6 +28,11 @@ import com.subflow.app.R
 class PlaybackService : MediaSessionService() {
     private var player: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val sleepRunnable = Runnable {
+        player?.pause()
+        SleepTimerHub.minutes.value = 0
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -74,8 +82,21 @@ class PlaybackService : MediaSessionService() {
             ACTION_PIP_TOGGLE -> player?.let { if (it.isPlaying) it.pause() else it.play() }
             ACTION_PIP_PREV -> player?.seekToPreviousMediaItem()
             ACTION_PIP_NEXT -> player?.seekToNextMediaItem()
+            ACTION_SLEEP_TIMER -> setSleepTimer(
+                intent.getIntExtra(EXTRA_SLEEP_MINUTES, 0),
+            )
         }
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun setSleepTimer(minutes: Int) {
+        handler.removeCallbacks(sleepRunnable)
+        if (minutes <= 0) {
+            SleepTimerHub.minutes.value = 0
+            return
+        }
+        SleepTimerHub.minutes.value = minutes
+        handler.postDelayed(sleepRunnable, minutes * 60_000L)
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -86,6 +107,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(sleepRunnable)
+        SleepTimerHub.minutes.value = 0
         mediaSession?.let { session ->
             player?.release()
             session.release()
@@ -102,5 +125,7 @@ class PlaybackService : MediaSessionService() {
         const val ACTION_PIP_TOGGLE = "com.subflow.app.action.PIP_TOGGLE"
         const val ACTION_PIP_PREV = "com.subflow.app.action.PIP_PREV"
         const val ACTION_PIP_NEXT = "com.subflow.app.action.PIP_NEXT"
+        const val ACTION_SLEEP_TIMER = "com.subflow.app.action.SLEEP_TIMER"
+        const val EXTRA_SLEEP_MINUTES = "sleep_minutes"
     }
 }

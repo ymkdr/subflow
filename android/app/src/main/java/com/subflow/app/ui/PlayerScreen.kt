@@ -95,6 +95,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -151,6 +152,7 @@ import com.subflow.app.data.SubtitleEditStore
 import com.subflow.app.data.SubtitleProjectStore
 import com.subflow.app.data.SubtitleParser
 import com.subflow.app.data.SubtitlePosition
+import com.subflow.app.data.SleepTimerHub
 import com.subflow.app.data.SrtWriter
 import com.subflow.app.data.SubtitleRepository
 import com.subflow.app.data.SubtitleStyle
@@ -260,6 +262,7 @@ fun PlayerScreen(
     var controlsVisible by remember { mutableStateOf(true) }
     var interactionAt by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
+    val sleepMinutes by SleepTimerHub.minutes.collectAsState()
     var showSettings by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
     var showTranslate by remember { mutableStateOf(false) }
@@ -655,6 +658,19 @@ fun PlayerScreen(
         }
     }
 
+    fun cycleSleepTimer() {
+        val options = listOf(0, 1, 15, 30, 60, 90)
+        val current = options.indexOf(sleepMinutes).coerceAtLeast(0)
+        val next = options[(current + 1) % options.size]
+        runCatching {
+            context.startService(
+                Intent(context, PlaybackService::class.java)
+                    .setAction(PlaybackService.ACTION_SLEEP_TIMER)
+                    .putExtra(PlaybackService.EXTRA_SLEEP_MINUTES, next),
+            )
+        }
+    }
+
     fun applyAudioSelection(index: Int) {
         val group = audioGroups.getOrNull(index) ?: return
         val params = exoPlayer.trackSelectionParameters.buildUpon()
@@ -702,6 +718,8 @@ fun PlayerScreen(
             controlsVisible = false
             showMore = false
         },
+        sleepMinutes = sleepMinutes,
+        onCycleSleep = ::cycleSleepTimer,
     )
 
     val currentCue = remember(cues, lookupPosition) {
@@ -1494,6 +1512,8 @@ private data class TrackUi(
     val onScreenshot: () -> Unit,
     val canScreenshot: Boolean,
     val onLock: () -> Unit,
+    val sleepMinutes: Int,
+    val onCycleSleep: () -> Unit,
 )
 
 /** One playlist entry with a title so the notification / lock screen can show it. */
@@ -1598,6 +1618,11 @@ private fun MoreBody(
         if (tracks.canScreenshot) {
             SettingRow(title = "截图当前画面", onClick = tracks.onScreenshot)
         }
+        SettingRow(
+            title = "睡眠定时",
+            value = if (tracks.sleepMinutes <= 0) "关闭" else tracks.sleepMinutes.toString() + " 分钟",
+            onClick = tracks.onCycleSleep,
+        )
         SettingRow(title = "锁定触控", onClick = tracks.onLock)
         SettingRow(title = "字幕提前 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs - 100) })
         SettingRow(title = "字幕延后 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs + 100) })
