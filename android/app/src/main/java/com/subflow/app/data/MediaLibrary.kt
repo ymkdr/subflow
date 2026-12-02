@@ -59,8 +59,41 @@ object MediaLibrary {
 
     /** Files in the same folder as [uri], sorted by name; used for prev/next. */
     fun siblings(context: Context, uri: Uri): List<LocalMedia> {
+        val id = uri.lastPathSegment?.toLongOrNull() ?: return emptyList()
+        val audioOnly = uri.pathSegments.contains("audio")
+        val base = if (audioOnly) {
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        }
+        // Query the target first. On Android 10+ the folder can then be queried
+        // directly; scanning the whole library here made opening a video wait
+        // seconds before the first frame on big libraries.
+        val target = queryKind(
+            context,
+            base,
+            audioOnly,
+            selection = MediaStore.MediaColumns._ID + " = ?",
+            selectionArgs = arrayOf(id.toString()),
+        ).firstOrNull() ?: return emptyList()
+
+        if (Build.VERSION.SDK_INT >= 29 && target.folder.isNotBlank()) {
+            val sameFolder = queryKind(
+                context,
+                base,
+                audioOnly,
+                selection = MediaStore.MediaColumns.RELATIVE_PATH + " = ?",
+                selectionArgs = arrayOf(target.folder.trimEnd('/') + "/"),
+            )
+            if (sameFolder.isNotEmpty()) {
+                return sameFolder
+                    .distinctBy { it.uri }
+                    .sortedBy { it.name.lowercase(java.util.Locale.getDefault()) }
+            }
+        }
+        // Older devices only expose a basename as "folder"; fall back to the
+        // full scan there rather than returning a wrong folder.
         val all = query(context)
-        val target = all.firstOrNull { it.uri == uri } ?: return emptyList()
         return all.filter { it.folder == target.folder && it.audioOnly == target.audioOnly }
             .sortedBy { it.name.lowercase(java.util.Locale.getDefault()) }
     }
@@ -116,7 +149,13 @@ object MediaLibrary {
         return result.sortedByDescending { it.dateAddedSec }
     }
 
-    private fun queryKind(context: Context, collection: Uri, audioOnly: Boolean): List<LocalMedia> {
+    private fun queryKind(
+        context: Context,
+        collection: Uri,
+        audioOnly: Boolean,
+        selection: String? = null,
+        selectionArgs: Array<String>? = null,
+    ): List<LocalMedia> {
         val projectionList = mutableListOf(
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.DISPLAY_NAME,
@@ -135,8 +174,8 @@ object MediaLibrary {
             context.contentResolver.query(
                 collection,
                 projection,
-                null,
-                null,
+                selection,
+                selectionArgs,
                 MediaStore.MediaColumns.DATE_ADDED + " DESC",
             )?.use { cursor ->
                 val idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)

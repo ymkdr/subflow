@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.PictureInPicture
@@ -431,28 +432,45 @@ fun PlayerScreen(
         queueLoadedFor = currentUri.toString()
     }
 
-    // Start the requested item only after the queue is known, so the playlist
-    // (and therefore notification / PiP next-prev) is correct from the start.
-    // Re-entering the same video must NOT restart it: background playback keeps
-    // its position in the service.
-    LaunchedEffect(exoPlayer, currentUri, queueLoadedFor, queue) {
-        if (queueLoadedFor != currentUri.toString()) return@LaunchedEffect
+    // Play the requested file immediately. The sibling query used to gate this,
+    // so a big library meant seconds of black screen before the first frame.
+    // Re-entering the same item must also recover from IDLE (stop() on back
+    // leaves the media item in place) instead of waiting for a manual tap.
+    LaunchedEffect(exoPlayer, currentUri) {
         if (exoPlayer.currentMediaItem?.mediaId == currentUri.toString()) {
-            if (exoPlayer.playbackState == Player.STATE_ENDED) {
-                exoPlayer.seekToDefaultPosition()
-                exoPlayer.play()
+            when (exoPlayer.playbackState) {
+                Player.STATE_IDLE -> {
+                    runCatching {
+                        exoPlayer.prepare()
+                        exoPlayer.play()
+                    }
+                }
+                Player.STATE_ENDED -> {
+                    exoPlayer.seekToDefaultPosition()
+                    exoPlayer.play()
+                }
+                else -> if (!exoPlayer.playWhenReady) exoPlayer.play()
             }
             return@LaunchedEffect
         }
-        val items = if (queue.any { it.uri == currentUri }) {
-            queue.map { playbackMediaItem(it.uri, it.name) }
-        } else {
-            listOf(playbackMediaItem(currentUri, currentName))
-        }
-        val startIndex = items.indexOfFirst { it.mediaId == currentUri.toString() }
-            .coerceAtLeast(0)
         runCatching {
-            exoPlayer.setMediaItems(items, startIndex, 0L)
+            exoPlayer.setMediaItem(playbackMediaItem(currentUri, currentName))
+            exoPlayer.prepare()
+            exoPlayer.play()
+        }
+    }
+
+    // Add the sibling queue once known, so notification/PiP next-prev works.
+    // Only near the start: a late answer must not restart the video mid-watch.
+    LaunchedEffect(exoPlayer, queueLoadedFor, queue, currentUri) {
+        if (queueLoadedFor != currentUri.toString()) return@LaunchedEffect
+        if (queue.size < 2 || exoPlayer.mediaItemCount > 1) return@LaunchedEffect
+        val index = queue.indexOfFirst { it.uri == currentUri }
+        if (index < 0) return@LaunchedEffect
+        if (exoPlayer.currentPosition > 2_000L) return@LaunchedEffect
+        val items = queue.map { playbackMediaItem(it.uri, it.name) }
+        runCatching {
+            exoPlayer.setMediaItems(items, index, exoPlayer.currentPosition)
             exoPlayer.prepare()
             exoPlayer.play()
         }
@@ -910,7 +928,35 @@ fun PlayerScreen(
         )
         }
 
-        if (controlsLocked && !inPip) {
+        // Landscape: a small lock on the middle of the right edge, like other
+        // players. It is visible with the controls and stays visible while locked.
+        if (isLandscape && !inPip && (showControls || controlsLocked)) {
+            IconButton(
+                onClick = {
+                    if (controlsLocked) {
+                        controlsLocked = false
+                        controlsVisible = true
+                    } else {
+                        controlsLocked = true
+                        controlsVisible = false
+                    }
+                    interactionAt++
+                },
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 8.dp)
+                    .background(Color.Black.copy(alpha = 0.28f), CircleShape),
+            ) {
+                Icon(
+                    if (controlsLocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
+                    contentDescription = if (controlsLocked) "解锁触控" else "锁定触控",
+                    tint = Color.White,
+                )
+            }
+        }
+
+        // Portrait keeps a single unlock button so the screen is not fully dead.
+        if (controlsLocked && !inPip && !isLandscape) {
             IconButton(
                 onClick = {
                     controlsLocked = false
