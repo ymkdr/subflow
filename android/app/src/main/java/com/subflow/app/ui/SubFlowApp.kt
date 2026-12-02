@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.background
@@ -396,6 +397,14 @@ fun SubFlowApp() {
     }
     val shellTarget = if (screen is AppScreen.Player) lastShellScreen else screen
 
+    fun tabFor(target: AppScreen): AppTab? = when (target) {
+        is AppScreen.Home -> AppTab.HOME
+        is AppScreen.Library -> AppTab.LIBRARY
+        is AppScreen.Tasks -> AppTab.TASKS
+        is AppScreen.SettingsHome -> AppTab.SETTINGS
+        else -> null
+    }
+
     fun selectTab(tab: AppTab, forward: Boolean) {
         val target = when (tab) {
             AppTab.HOME -> AppScreen.Home
@@ -441,12 +450,23 @@ fun SubFlowApp() {
     AnimatedContent(
         targetState = shellTarget,
         transitionSpec = {
-            // Going deeper slides in from the right; coming back slides in from
-            // the left. Without this, switching screens looked like an instant
-            // jump rather than a navigation.
-            // Crossfade only: any slide/size animation read as the page
-            // "jumping up" when the bottom bar appeared or disappeared.
-            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+            // Tab roots are peers: switching between them must read as a
+            // horizontal page turn, and the direction must follow the tab
+            // order (Home -> Library goes left; Library -> Home goes right).
+            // Deeper pages keep the crossfade so the bar/size never jumps.
+            val fromTab = tabFor(initialState)
+            val toTab = tabFor(targetState)
+            if (fromTab != null && toTab != null && fromTab != toTab) {
+                val forward = navForward
+                (slideInHorizontally(tween(260)) { width ->
+                    if (forward) width else -width
+                } + fadeIn(tween(180))) togetherWith
+                    (slideOutHorizontally(tween(260)) { width ->
+                        if (forward) -width else width
+                    } + fadeOut(tween(140)))
+            } else {
+                fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+            }
         },
         label = "screen",
     ) { current ->
