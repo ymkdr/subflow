@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -237,6 +238,7 @@ fun PlayerScreen(
     var showSpeed by remember { mutableStateOf(false) }
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var mirrored by remember { mutableStateOf(false) }
+    var videoRatio by remember { mutableStateOf<Float?>(null) }
     var videoScale by remember { mutableStateOf(1f) }
     var videoOffsetX by remember { mutableStateOf(0f) }
     var videoOffsetY by remember { mutableStateOf(0f) }
@@ -309,6 +311,7 @@ fun PlayerScreen(
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
     var showSeekDialog by remember { mutableStateOf(false) }
+    var showStats by remember { mutableStateOf(false) }
     var abStart by remember { mutableLongStateOf(-1L) }
     var abEnd by remember { mutableLongStateOf(-1L) }
     var directionLocked by remember { mutableStateOf(false) }
@@ -879,6 +882,21 @@ fun PlayerScreen(
         interactionAt++
     }
 
+    fun seekCue(delta: Int) {
+        if (cues.isEmpty()) return
+        val at = positionMs + style.offsetMs + videoDelayMs
+        val idx = cues.indexOfLast { it.startMs <= at }
+        val target = when {
+            idx < 0 && delta < 0 -> return
+            idx < 0 -> 0
+            else -> (idx + delta).coerceIn(0, cues.lastIndex)
+        }
+        val ms = cues[target].startMs
+        exoPlayer.seekTo(ms)
+        positionMs = ms
+        interactionAt++
+    }
+
     fun setDirectionLock(locked: Boolean) {
         directionLocked = locked
         runCatching {
@@ -981,8 +999,15 @@ fun PlayerScreen(
                 it.player = exoPlayer
                 it.resizeMode = resizeMode
             },
-            modifier = Modifier
-                .fillMaxSize()
+            modifier = Modifier.align(Alignment.Center).then(
+                if (videoRatio == null) {
+                    Modifier.fillMaxSize()
+                } else if (isLandscape) {
+                    Modifier.fillMaxHeight().aspectRatio(videoRatio!!)
+                } else {
+                    Modifier.fillMaxWidth().aspectRatio(videoRatio!!)
+                },
+            )
                 .graphicsLayer(
                     translationX = videoOffsetX,
                     translationY = videoOffsetY,
@@ -1539,6 +1564,17 @@ fun PlayerScreen(
                 onMirroredChange = { mirrored = it },
                 videoScale = videoScale,
                 onAdjustVideo = { zoomMode = true },
+                videoRatio = videoRatio,
+                onCycleVideoRatio = {
+                    videoRatio = when (videoRatio) {
+                        null -> 16f / 9f
+                        16f / 9f -> 4f / 3f
+                        else -> null
+                    }
+                },
+                onPrevCue = { seekCue(-1) },
+                onNextCue = { seekCue(1) },
+                onStats = { showStats = true },
                 pipRatioIndex = pipRatioIndex,
                 onPipRatioChange = { pipRatioIndex = it },
                 hasSubtitles = cues.isNotEmpty(),
@@ -1568,6 +1604,17 @@ fun PlayerScreen(
             onMirroredChange = { mirrored = it },
             videoScale = videoScale,
             onAdjustVideo = { zoomMode = true },
+            videoRatio = videoRatio,
+            onCycleVideoRatio = {
+                videoRatio = when (videoRatio) {
+                    null -> 16f / 9f
+                    16f / 9f -> 4f / 3f
+                    else -> null
+                }
+            },
+            onPrevCue = { seekCue(-1) },
+            onNextCue = { seekCue(1) },
+            onStats = { showStats = true },
             pipRatioIndex = pipRatioIndex,
             onPipRatioChange = { pipRatioIndex = it },
             hasSubtitles = cues.isNotEmpty(),
@@ -1741,6 +1788,65 @@ fun PlayerScreen(
                 SubtitleEditStore.save(currentUri.toString(), editBase, edited)
             },
             onDismiss = { showEditor = false },
+        )
+    }
+
+    if (showStats) {
+        val videoGroup = exoPlayer.currentTracks.groups
+            .firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
+        val videoFormat = if (videoGroup != null && videoGroup.length > 0) {
+            videoGroup.getTrackFormat(0)
+        } else {
+            null
+        }
+        AlertDialog(
+            onDismissRequest = { showStats = false },
+            title = { Text("播放统计") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "分辨率：" + (videoFormat?.width?.takeIf { it > 0 }?.let { w ->
+                            w.toString() + "×" + (videoFormat.height ?: 0)
+                        } ?: "未知"),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "编码：" + (videoFormat?.sampleMimeType ?: "未知"),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "帧率：" + (videoFormat?.frameRate?.takeIf { it > 0 }?.let {
+                            String.format(java.util.Locale.US, "%.2f fps", it)
+                        } ?: "未知"),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "码率：" + (videoFormat?.bitrate?.takeIf { it > 0 }?.let {
+                            (it / 1000).toString() + " kbps"
+                        } ?: "未知"),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "分辨率（解码）：" + exoPlayer.videoSize.let {
+                            if (it.width > 0) it.width.toString() + "×" + it.height else "等待首帧"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "缓冲：" + exoPlayer.bufferedPercentage + "% · 位置 " +
+                            formatPlayerTime(positionMs) + " / " + formatPlayerTime(durationMs),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "解码器切换（硬解/软解）尚未接入。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showStats = false }) { Text("关闭") }
+            },
         )
     }
 
@@ -2298,6 +2404,11 @@ private fun MoreBody(
     onMirroredChange: (Boolean) -> Unit,
     videoScale: Float,
     onAdjustVideo: () -> Unit,
+    videoRatio: Float?,
+    onCycleVideoRatio: () -> Unit,
+    onPrevCue: () -> Unit,
+    onNextCue: () -> Unit,
+    onStats: () -> Unit,
     pipRatioIndex: Int,
     onPipRatioChange: (Int) -> Unit,
     hasSubtitles: Boolean,
@@ -2340,6 +2451,15 @@ private fun MoreBody(
             onClick = onAdjustVideo,
         )
         SettingRow(
+            title = "画面比例",
+            value = when (videoRatio) {
+                16f / 9f -> "16:9"
+                4f / 3f -> "4:3"
+                else -> "原始"
+            },
+            onClick = onCycleVideoRatio,
+        )
+        SettingRow(
             title = "小窗比例",
             value = pipLabels[pipRatioIndex.coerceIn(0, pipLabels.lastIndex)],
             onClick = { onPipRatioChange((pipRatioIndex + 1) % pipLabels.size) },
@@ -2347,6 +2467,7 @@ private fun MoreBody(
 
         SectionLabel("播放")
         SettingRow(title = "精确跳转", onClick = tracks.onSeek)
+        SettingRow(title = "播放统计", onClick = onStats)
         SettingRow(
             title = "播放速度",
             value = String.format(java.util.Locale.US, "%.2f", speed)
@@ -2399,6 +2520,8 @@ private fun MoreBody(
             value = String.format(java.util.Locale.US, "%+.1f s", videoDelayMs / 1000f),
             onClick = { onVideoDelayChange(0) },
         )
+        SettingRow("上一条字幕", enabled = hasSubtitles, onClick = onPrevCue)
+        SettingRow("下一条字幕", enabled = hasSubtitles, onClick = onNextCue)
         SettingRow("字幕样式与偏移", onClick = onOpenStyle)
         SettingRow("翻译字幕", enabled = hasSubtitles, onClick = onTranslate)
         SettingRow("导出 SRT", enabled = hasSubtitles, onClick = onExport)
@@ -2488,6 +2611,11 @@ private fun PlayerMoreSheet(
     onMirroredChange: (Boolean) -> Unit,
     videoScale: Float,
     onAdjustVideo: () -> Unit,
+    videoRatio: Float?,
+    onCycleVideoRatio: () -> Unit,
+    onPrevCue: () -> Unit,
+    onNextCue: () -> Unit,
+    onStats: () -> Unit,
     pipRatioIndex: Int,
     onPipRatioChange: (Int) -> Unit,
     hasSubtitles: Boolean,
@@ -2507,7 +2635,8 @@ private fun PlayerMoreSheet(
         MoreBody(
             speed, onSpeedChange, tracks, videoDelayMs, onVideoDelayChange,
             resizeMode, onResizeModeChange, mirrored, onMirroredChange,
-            videoScale, onAdjustVideo,
+            videoScale, onAdjustVideo, videoRatio, onCycleVideoRatio,
+            onPrevCue, onNextCue, onStats,
             pipRatioIndex, onPipRatioChange, hasSubtitles,
             onOpenStyle, onTranslate, onExport,
             backgroundPlayback, onBackgroundChange,
@@ -2530,6 +2659,11 @@ private fun PlayerMorePanel(
     onMirroredChange: (Boolean) -> Unit,
     videoScale: Float,
     onAdjustVideo: () -> Unit,
+    videoRatio: Float?,
+    onCycleVideoRatio: () -> Unit,
+    onPrevCue: () -> Unit,
+    onNextCue: () -> Unit,
+    onStats: () -> Unit,
     pipRatioIndex: Int,
     onPipRatioChange: (Int) -> Unit,
     hasSubtitles: Boolean,
@@ -2589,7 +2723,8 @@ private fun PlayerMorePanel(
                         MoreBody(
                             speed, onSpeedChange, tracks, videoDelayMs, onVideoDelayChange,
                             resizeMode, onResizeModeChange, mirrored, onMirroredChange,
-                            videoScale, onAdjustVideo,
+                            videoScale, onAdjustVideo, videoRatio, onCycleVideoRatio,
+                            onPrevCue, onNextCue, onStats,
                             pipRatioIndex, onPipRatioChange, hasSubtitles,
                             onOpenStyle, onTranslate, onExport,
                             backgroundPlayback, onBackgroundChange,
