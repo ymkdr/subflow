@@ -19,6 +19,11 @@ class PlayerStateStore(context: Context) {
         get() = prefs.getBoolean("background_playback", false)
         set(value) = prefs.edit().putBoolean("background_playback", value).apply()
 
+    /** SAF tree that may contain sidecar .srt/.ass files. */
+    var sidecarTreeUri: String
+        get() = prefs.getString("sidecar_tree", "").orEmpty()
+        set(value) = prefs.edit().putString("sidecar_tree", value).apply()
+
     /** 0 = pause, 1 = play next, 2 = loop this item. */
     var endAction: Int
         get() = prefs.getInt("end_action", 0)

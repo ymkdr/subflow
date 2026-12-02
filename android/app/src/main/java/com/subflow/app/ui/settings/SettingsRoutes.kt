@@ -793,6 +793,21 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val store = remember { PlayerStateStore(context) }
     var backgroundPlayback by remember { mutableStateOf(store.backgroundPlayback) }
+    var sidecarTree by remember { mutableStateOf(store.sidecarTreeUri) }
+    val subtreePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            store.sidecarTreeUri = uri.toString()
+            sidecarTree = uri.toString()
+        }
+    }
 
     SettingsPage(title = "播放", onBack = onBack) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -817,6 +832,27 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
             )
         }
         Spacer(Modifier.height(18.dp))
+        InfoRow(
+            "外挂字幕文件夹",
+            if (sidecarTree.isBlank()) "选择文件夹" else "已设置",
+            onClick = { subtreePicker.launch(null) },
+        )
+        if (sidecarTree.isNotBlank()) {
+            InfoRow(
+                "清除外挂字幕文件夹",
+                "清除",
+                onClick = {
+                    store.sidecarTreeUri = ""
+                    sidecarTree = ""
+                },
+            )
+        }
+        Text(
+            "授权一个含 .srt/.ass/.vtt 的目录，播放同名视频时自动加载；只读，不会改动文件。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
         InfoRow("通知栏 / 锁屏", "播放 · 上一集 / 下一集")
         InfoRow("画中画小窗", "播放页顶栏")
         InfoRow("小窗菜单", "上一集 / 暂停 · 播放 / 下一集")
