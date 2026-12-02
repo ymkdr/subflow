@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.PictureInPicture
@@ -263,6 +265,7 @@ fun PlayerScreen(
     var exportMode by remember { mutableStateOf(style.displayMode) }
     var showExportMode by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
+    var controlsLocked by remember { mutableStateOf(false) }
     val playerViewHolder = remember { mutableStateOf<PlayerView?>(null) }
 
     // B04: the player belongs to PlaybackService, not to this screen. The
@@ -544,7 +547,7 @@ fun PlayerScreen(
     }
 
     val lookupPosition = positionMs + style.offsetMs + videoDelayMs
-    val showControls = controlsVisible && !inPip
+    val showControls = controlsVisible && !inPip && !controlsLocked
     val hasPrev = queueIndex > 0
     val hasNext = queueIndex >= 0 && queueIndex < queue.lastIndex
     val progressFraction =
@@ -676,6 +679,11 @@ fun PlayerScreen(
         onCycleText = ::cycleText,
         onScreenshot = ::captureFrame,
         canScreenshot = !isAudioOnly,
+        onLock = {
+            controlsLocked = true
+            controlsVisible = false
+            showMore = false
+        },
     )
 
     val currentCue = remember(cues, lookupPosition) {
@@ -791,7 +799,7 @@ fun PlayerScreen(
         }
 
         // Tap anywhere to show/hide the control cluster (Bilibili-style).
-        if (!inPip) {
+        if (!inPip && !controlsLocked) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -900,6 +908,27 @@ fun PlayerScreen(
                     )
                 },
         )
+        }
+
+        if (controlsLocked && !inPip) {
+            IconButton(
+                onClick = {
+                    controlsLocked = false
+                    controlsVisible = true
+                    interactionAt++
+                },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(12.dp)
+                    .background(Color.Black.copy(alpha = 0.35f), CircleShape),
+            ) {
+                Icon(
+                    Icons.Filled.Lock,
+                    contentDescription = "解锁触控",
+                    tint = Color.White,
+                )
+            }
         }
 
         gestureHint?.let { hint ->
@@ -1418,6 +1447,7 @@ private data class TrackUi(
     val onCycleText: () -> Unit,
     val onScreenshot: () -> Unit,
     val canScreenshot: Boolean,
+    val onLock: () -> Unit,
 )
 
 /** One playlist entry with a title so the notification / lock screen can show it. */
@@ -1522,6 +1552,7 @@ private fun MoreBody(
         if (tracks.canScreenshot) {
             SettingRow(title = "截图当前画面", onClick = tracks.onScreenshot)
         }
+        SettingRow(title = "锁定触控", onClick = tracks.onLock)
         SettingRow(title = "字幕提前 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs - 100) })
         SettingRow(title = "字幕延后 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs + 100) })
         SettingRow(
