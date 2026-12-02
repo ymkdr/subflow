@@ -630,6 +630,9 @@ fun FileBrowserScreen(
                                                     media = media,
                                                     imageLoader = imageLoader,
                                                     onClick = { openOrPick(media) },
+                                                    selectionMode = pickMany,
+                                                    selected = media.uri.toString() in chosen,
+                                                    onLongClick = { enterSelection(media) },
                                                 )
                                             }
                                         }
@@ -1035,17 +1038,31 @@ private fun AlbumHeader(name: String, count: Int, onOpenAll: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AlbumThumb(
     media: LocalMedia,
     imageLoader: coil.ImageLoader,
     onClick: () -> Unit,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onLongClick: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
             .width(150.dp)
             .appCard(RoundedCornerShape(12.dp))
-            .clickable { onClick() }
+            .then(
+                if (selected) {
+                    Modifier.background(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        RoundedCornerShape(12.dp),
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(4.dp),
     ) {
         Box(
@@ -1066,6 +1083,17 @@ private fun AlbumThumb(
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (selectionMode && selected) {
+                Icon(
+                    Icons.Filled.CheckCircle,
+                    contentDescription = "已选",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(4.dp)
+                        .size(22.dp),
                 )
             }
             Box(

@@ -26,6 +26,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material3.AlertDialog
@@ -83,9 +85,14 @@ fun LibraryScreen(
     onMovePlaylistItem: (String, Int, Int) -> Unit,
     onAddToPlaylistFiles: (String) -> Unit,
     onAddFavoriteFiles: () -> Unit,
+    onRenamePlaylist: (String, String) -> Unit,
+    onDeletePlaylist: (String) -> Unit,
+    onRemoveFavorite: (String, String) -> Unit,
     onClearHistory: () -> Unit,
 ) {
     var section by remember { mutableStateOf(LibrarySection.PROJECTS) }
+    var managingFavorites by remember { mutableStateOf(false) }
+    var chosenFavorites by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmClearHistory by remember { mutableStateOf(false) }
     var openedPlaylistId by remember { mutableStateOf<String?>(null) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
@@ -101,6 +108,8 @@ fun LibraryScreen(
             onRemove = { uri -> onRemoveFromPlaylist(openedPlaylist.id, uri) },
             onMove = { from, to -> onMovePlaylistItem(openedPlaylist.id, from, to) },
             onAddFiles = { onAddToPlaylistFiles(openedPlaylist.id) },
+            onRename = { name -> onRenamePlaylist(openedPlaylist.id, name) },
+            onDelete = { onDeletePlaylist(openedPlaylist.id) },
         )
         return
     }
@@ -193,11 +202,38 @@ fun LibraryScreen(
             }
 
             LibrarySection.FAVORITES -> {
-                OutlinedButton(
-                    onClick = onAddFavoriteFiles,
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Text("添加收藏")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onAddFavoriteFiles,
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("添加收藏")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            managingFavorites = !managingFavorites
+                            chosenFavorites = emptySet()
+                        },
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text(if (managingFavorites) "完成" else "管理")
+                    }
+                }
+                if (managingFavorites) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        enabled = chosenFavorites.isNotEmpty(),
+                        onClick = {
+                            library.favorites
+                                .filter { it.uri in chosenFavorites }
+                                .forEach { onRemoveFavorite(it.uri, it.name) }
+                            chosenFavorites = emptySet()
+                            managingFavorites = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("移除选中 (" + chosenFavorites.size + ")")
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
                 if (library.favorites.isEmpty()) {
@@ -209,12 +245,51 @@ fun LibraryScreen(
                     )
                 } else {
                     library.favorites.forEach { favorite ->
-                        LibraryRow(
-                            title = favorite.name.ifBlank { mediaName(favorite.uri).ifBlank { "视频" } },
-                            subtitle = "已收藏 · 点开播放",
-                            badge = "收藏",
-                            onClick = { onPlayUri(favorite.uri, favorite.name.ifBlank { mediaName(favorite.uri) }) },
-                        )
+                        val name = favorite.name.ifBlank {
+                            mediaName(favorite.uri).ifBlank { "视频" }
+                        }
+                        if (managingFavorites) {
+                            val checked = favorite.uri in chosenFavorites
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        chosenFavorites = if (checked) {
+                                            chosenFavorites - favorite.uri
+                                        } else {
+                                            chosenFavorites + favorite.uri
+                                        }
+                                    }
+                                    .appCard(RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                androidx.compose.material3.Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = {
+                                        chosenFavorites = if (checked) {
+                                            chosenFavorites - favorite.uri
+                                        } else {
+                                            chosenFavorites + favorite.uri
+                                        }
+                                    },
+                                )
+                                Text(
+                                    name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        } else {
+                            LibraryRow(
+                                title = name,
+                                subtitle = "已收藏",
+                                badge = "收藏",
+                                onClick = { onPlayUri(favorite.uri, name) },
+                            )
+                        }
                     }
                 }
             }
@@ -305,10 +380,15 @@ private fun PlaylistDetail(
     onRemove: (String) -> Unit,
     onMove: (Int, Int) -> Unit,
     onAddFiles: () -> Unit,
+    onRename: (String) -> Unit,
+    onDelete: () -> Unit,
 ) {
     BackHandler { onBack() }
     var dragIndex by remember { mutableIntStateOf(-1) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
+    var showRename by remember { mutableStateOf(false) }
+    var renameText by remember { mutableStateOf(playlist.name) }
+    var showDelete by remember { mutableStateOf(false) }
     val rowHeightPx = with(LocalDensity.current) { 64.dp.toPx() }
 
     Column(
@@ -332,10 +412,19 @@ private fun PlaylistDetail(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    playlist.uris.size.toString() + " 个文件 · 长按拖动排序",
+                    playlist.uris.size.toString() + " 个文件",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            IconButton(onClick = {
+                renameText = playlist.name
+                showRename = true
+            }) {
+                Icon(Icons.Filled.Edit, contentDescription = "重命名")
+            }
+            IconButton(onClick = { showDelete = true }) {
+                Icon(Icons.Filled.Delete, contentDescription = "删除列表")
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -427,6 +516,50 @@ private fun PlaylistDetail(
             }
         }
         Spacer(Modifier.height(32.dp))
+    }
+
+    if (showRename) {
+        AlertDialog(
+            onDismissRequest = { showRename = false },
+            title = { Text("重命名列表") },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    label = { Text("名称") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = renameText.isNotBlank(),
+                    onClick = {
+                        onRename(renameText.trim())
+                        showRename = false
+                    },
+                ) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRename = false }) { Text("取消") }
+            },
+        )
+    }
+
+    if (showDelete) {
+        AlertDialog(
+            onDismissRequest = { showDelete = false },
+            title = { Text("删除列表？") },
+            text = { Text("只删除这个列表，不会删除视频文件或收藏。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDelete = false
+                    onDelete()
+                }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDelete = false }) { Text("取消") }
+            },
+        )
     }
 }
 

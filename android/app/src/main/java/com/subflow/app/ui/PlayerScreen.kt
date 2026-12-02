@@ -276,6 +276,10 @@ fun PlayerScreen(
     var showQueue by remember { mutableStateOf(false) }
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
+    var showSeekDialog by remember { mutableStateOf(false) }
+    var abStart by remember { mutableLongStateOf(-1L) }
+    var abEnd by remember { mutableLongStateOf(-1L) }
+    var directionLocked by remember { mutableStateOf(false) }
     var queueRepeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
     var queueShuffle by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -517,6 +521,10 @@ fun PlayerScreen(
             positionMs = exoPlayer.currentPosition
             durationMs = exoPlayer.duration.coerceAtLeast(0L)
             isPlaying = exoPlayer.isPlaying
+            if (abStart >= 0 && abEnd > abStart && positionMs >= abEnd) {
+                exoPlayer.seekTo(abStart)
+                positionMs = abStart
+            }
             // Do not use videoSize here: with a MediaController it stays 0 until
             // the first frame, which made every video flash the audio placeholder
             // (and the first video sit on a black screen). Track types are the
@@ -748,6 +756,25 @@ fun PlayerScreen(
         }
     }
 
+    fun seekBy(deltaMs: Long) {
+        val max = durationMs.coerceAtLeast(0L)
+        val target = (exoPlayer.currentPosition + deltaMs).coerceIn(0L, max)
+        exoPlayer.seekTo(target)
+        positionMs = target
+        interactionAt++
+    }
+
+    fun setDirectionLock(locked: Boolean) {
+        directionLocked = locked
+        runCatching {
+            activity?.requestedOrientation = if (locked) {
+                ActivityInfo.SCREEN_ORIENTATION_LOCKED
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
+
     fun applyAudioSelection(index: Int) {
         val group = audioGroups.getOrNull(index) ?: return
         val params = exoPlayer.trackSelectionParameters.buildUpon()
@@ -792,6 +819,9 @@ fun PlayerScreen(
         canScreenshot = !isAudioOnly,
         sleepMinutes = sleepMinutes,
         onSleepTimer = { showSleepPicker = true },
+        onSeek = { showSeekDialog = true },
+        directionLocked = directionLocked,
+        onDirectionLock = { setDirectionLock(it) },
     )
 
     val currentCue = remember(cues, lookupPosition) {
@@ -1563,6 +1593,53 @@ fun PlayerScreen(
         )
     }
 
+    if (showSeekDialog) {
+        AlertDialog(
+            onDismissRequest = { showSeekDialog = false },
+            title = { Text("精确跳转") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        formatPlayerTime(positionMs) + " / " + formatPlayerTime(durationMs),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = { seekBy(-5_000) }) { Text("-5 秒") }
+                        OutlinedButton(onClick = { seekBy(-1_000) }) { Text("-1 秒") }
+                        OutlinedButton(onClick = { seekBy(1_000) }) { Text("+1 秒") }
+                        OutlinedButton(onClick = { seekBy(5_000) }) { Text("+5 秒") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = { seekBy(-40) }) { Text("上一帧") }
+                        OutlinedButton(onClick = { seekBy(40) }) { Text("下一帧") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = { abStart = positionMs }) { Text("设为 A") }
+                        OutlinedButton(onClick = { abEnd = positionMs }) { Text("设为 B") }
+                        OutlinedButton(
+                            onClick = {
+                                abStart = -1L
+                                abEnd = -1L
+                            },
+                        ) { Text("清除 A-B") }
+                    }
+                    Text(
+                        if (abStart >= 0 && abEnd > abStart) {
+                            "A-B 循环：" + formatPlayerTime(abStart) + " → " + formatPlayerTime(abEnd)
+                        } else {
+                            "A-B 循环：未设置"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSeekDialog = false }) { Text("关闭") }
+            },
+        )
+    }
+
     if (showSleepPicker) {
         SleepTimerDialog(
             initialMinutes = sleepMinutes,
@@ -1966,6 +2043,9 @@ private data class TrackUi(
     val canScreenshot: Boolean,
     val sleepMinutes: Int,
     val onSleepTimer: () -> Unit,
+    val onSeek: () -> Unit,
+    val directionLocked: Boolean,
+    val onDirectionLock: (Boolean) -> Unit,
 )
 
 /** One playlist entry with a title so the notification / lock screen can show it. */
@@ -2043,6 +2123,7 @@ private fun MoreBody(
         )
 
         SectionLabel("播放")
+        SettingRow(title = "精确跳转", onClick = tracks.onSeek)
         SettingRow(
             title = "播放速度",
             value = String.format(java.util.Locale.US, "%.2f", speed)
@@ -2075,6 +2156,7 @@ private fun MoreBody(
             value = if (tracks.sleepMinutes <= 0) "关闭" else tracks.sleepMinutes.toString() + " 分钟",
             onClick = tracks.onSleepTimer,
         )
+        ToggleRow("锁定方向", tracks.directionLocked, tracks.onDirectionLock)
         ToggleRow("后台播放", backgroundPlayback, onBackgroundChange)
 
         SectionLabel("字幕")
