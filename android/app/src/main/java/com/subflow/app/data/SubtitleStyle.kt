@@ -25,7 +25,33 @@ class PlayerPreferences(context: Context) {
 
     private val preferences = context.getSharedPreferences("subflow_player", Context.MODE_PRIVATE)
 
-    fun load(): SubtitleStyle {
+    fun load(uri: String? = null): SubtitleStyle {
+        val base = loadGlobal()
+        if (uri.isNullOrBlank()) return base
+        val p = videoPrefix(uri)
+        if (!preferences.getBoolean(p + "set", false)) return base
+        return base.copy(
+            textAlpha = preferences.getFloat(p + "text_alpha", base.textAlpha),
+            backgroundAlpha = preferences.getFloat(p + "background_alpha", base.backgroundAlpha),
+            fontSizeSp = preferences.getFloat(p + "font_size", base.fontSizeSp),
+            position = runCatching {
+                SubtitlePosition.valueOf(
+                    preferences.getString(p + "position", base.position.name) ?: base.position.name,
+                )
+            }.getOrDefault(base.position),
+            displayMode = runCatching {
+                SubtitleDisplayMode.valueOf(
+                    preferences.getString(p + "display_mode", base.displayMode.name)
+                        ?: base.displayMode.name,
+                )
+            }.getOrDefault(base.displayMode),
+            offsetX = preferences.getFloat(p + "offset_x", base.offsetX),
+            offsetY = preferences.getFloat(p + "offset_y", base.offsetY),
+            scale = preferences.getFloat(p + "scale", base.scale),
+        )
+    }
+
+    private fun loadGlobal(): SubtitleStyle {
         return SubtitleStyle(
             textAlpha = preferences.getFloat("text_alpha", 0.95f),
             backgroundAlpha = preferences.getFloat("background_alpha", 0.35f),
@@ -43,8 +69,8 @@ class PlayerPreferences(context: Context) {
         )
     }
 
-    fun save(style: SubtitleStyle) {
-        preferences.edit()
+    fun save(style: SubtitleStyle, uri: String? = null) {
+        val editor = preferences.edit()
             .putFloat("text_alpha", style.textAlpha)
             .putFloat("background_alpha", style.backgroundAlpha)
             .putFloat("font_size", style.fontSizeSp)
@@ -54,6 +80,21 @@ class PlayerPreferences(context: Context) {
             .putFloat("subtitle_offset_x", style.offsetX)
             .putFloat("subtitle_offset_y", style.offsetY)
             .putFloat("subtitle_scale", style.scale)
-            .apply()
+        if (!uri.isNullOrBlank()) {
+            val p = videoPrefix(uri)
+            editor
+                .putBoolean(p + "set", true)
+                .putFloat(p + "text_alpha", style.textAlpha)
+                .putFloat(p + "background_alpha", style.backgroundAlpha)
+                .putFloat(p + "font_size", style.fontSizeSp)
+                .putString(p + "position", style.position.name)
+                .putString(p + "display_mode", style.displayMode.name)
+                .putFloat(p + "offset_x", style.offsetX)
+                .putFloat(p + "offset_y", style.offsetY)
+                .putFloat(p + "scale", style.scale)
+        }
+        editor.apply()
     }
+
+    private fun videoPrefix(uri: String): String = "v_" + uri.hashCode() + "_"
 }

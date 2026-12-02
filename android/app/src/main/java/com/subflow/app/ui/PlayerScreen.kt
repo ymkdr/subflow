@@ -212,7 +212,8 @@ fun PlayerScreen(
     val stateStore = remember { PlayerStateStore(context) }
     val libraryStore = remember { LibraryStore(context) }
     val activity = remember(context) { context.findPlayerActivity() }
-    var style by remember { mutableStateOf(preferences.load()) }
+    var style by remember { mutableStateOf(preferences.load(videoUri.toString())) }
+    var styleOwner by remember { mutableStateOf(videoUri.toString()) }
     // Current media can change when the user goes to the previous/next file.
     var currentUri by remember { mutableStateOf(videoUri) }
     var currentName by remember { mutableStateOf(videoName) }
@@ -235,6 +236,7 @@ fun PlayerScreen(
     var showSpeed by remember { mutableStateOf(false) }
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var mirrored by remember { mutableStateOf(false) }
+    var videoScale by remember { mutableStateOf(1f) }
     var gestureHint by remember { mutableStateOf<String?>(null) }
     var gestureSeekMs by remember { mutableStateOf<Long?>(null) }
     var boosting by remember { mutableStateOf(false) }
@@ -630,11 +632,19 @@ fun PlayerScreen(
         }
     }
 
+    // Each video keeps its own subtitle style; switching episodes reloads it.
+    LaunchedEffect(currentUri) {
+        styleOwner = currentUri.toString()
+        style = preferences.load(styleOwner)
+    }
+
     // Dragging updates style every frame; debounce the SharedPreferences write
     // so the gesture stays smooth instead of doing disk I/O per pixel.
-    LaunchedEffect(style) {
+    LaunchedEffect(style, currentUri) {
         delay(220)
-        preferences.save(style)
+        if (styleOwner == currentUri.toString()) {
+            preferences.save(style, styleOwner)
+        }
     }
 
     LaunchedEffect(controlsVisible, isPlaying, interactionAt) {
@@ -969,7 +979,10 @@ fun PlayerScreen(
             },
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer(scaleX = if (mirrored) -1f else 1f),
+                .graphicsLayer(
+                    scaleX = (if (mirrored) -1f else 1f) * videoScale,
+                    scaleY = videoScale,
+                ),
         )
 
         if (isAudioOnly) {
@@ -1518,6 +1531,8 @@ fun PlayerScreen(
                 onResizeModeChange = { resizeMode = it },
                 mirrored = mirrored,
                 onMirroredChange = { mirrored = it },
+                videoScale = videoScale,
+                onVideoScaleChange = { videoScale = it },
                 pipRatioIndex = pipRatioIndex,
                 onPipRatioChange = { pipRatioIndex = it },
                 hasSubtitles = cues.isNotEmpty(),
@@ -1545,6 +1560,8 @@ fun PlayerScreen(
             onResizeModeChange = { resizeMode = it },
             mirrored = mirrored,
             onMirroredChange = { mirrored = it },
+            videoScale = videoScale,
+            onVideoScaleChange = { videoScale = it },
             pipRatioIndex = pipRatioIndex,
             onPipRatioChange = { pipRatioIndex = it },
             hasSubtitles = cues.isNotEmpty(),
@@ -2210,6 +2227,8 @@ private fun MoreBody(
     onResizeModeChange: (Int) -> Unit,
     mirrored: Boolean,
     onMirroredChange: (Boolean) -> Unit,
+    videoScale: Float,
+    onVideoScaleChange: (Float) -> Unit,
     pipRatioIndex: Int,
     onPipRatioChange: (Int) -> Unit,
     hasSubtitles: Boolean,
@@ -2246,6 +2265,15 @@ private fun MoreBody(
             )
         }
         ToggleRow("镜像", mirrored, onMirroredChange)
+        SettingRow(
+            title = "画面缩放",
+            value = (videoScale * 100).toInt().toString() + "%",
+            onClick = {
+                val steps = listOf(1f, 1.25f, 1.5f, 2f)
+                val idx = steps.indexOfFirst { it >= videoScale - 0.01f }
+                onVideoScaleChange(steps[(idx + 1) % steps.size])
+            },
+        )
         SettingRow(
             title = "小窗比例",
             value = pipLabels[pipRatioIndex.coerceIn(0, pipLabels.lastIndex)],
@@ -2393,6 +2421,8 @@ private fun PlayerMoreSheet(
     onResizeModeChange: (Int) -> Unit,
     mirrored: Boolean,
     onMirroredChange: (Boolean) -> Unit,
+    videoScale: Float,
+    onVideoScaleChange: (Float) -> Unit,
     pipRatioIndex: Int,
     onPipRatioChange: (Int) -> Unit,
     hasSubtitles: Boolean,
@@ -2412,6 +2442,7 @@ private fun PlayerMoreSheet(
         MoreBody(
             speed, onSpeedChange, tracks, videoDelayMs, onVideoDelayChange,
             resizeMode, onResizeModeChange, mirrored, onMirroredChange,
+            videoScale, onVideoScaleChange,
             pipRatioIndex, onPipRatioChange, hasSubtitles,
             onOpenStyle, onTranslate, onExport,
             backgroundPlayback, onBackgroundChange,
@@ -2432,6 +2463,8 @@ private fun PlayerMorePanel(
     onResizeModeChange: (Int) -> Unit,
     mirrored: Boolean,
     onMirroredChange: (Boolean) -> Unit,
+    videoScale: Float,
+    onVideoScaleChange: (Float) -> Unit,
     pipRatioIndex: Int,
     onPipRatioChange: (Int) -> Unit,
     hasSubtitles: Boolean,
@@ -2491,6 +2524,7 @@ private fun PlayerMorePanel(
                         MoreBody(
                             speed, onSpeedChange, tracks, videoDelayMs, onVideoDelayChange,
                             resizeMode, onResizeModeChange, mirrored, onMirroredChange,
+                            videoScale, onVideoScaleChange,
                             pipRatioIndex, onPipRatioChange, hasSubtitles,
                             onOpenStyle, onTranslate, onExport,
                             backgroundPlayback, onBackgroundChange,
