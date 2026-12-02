@@ -8,6 +8,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -397,6 +398,27 @@ fun SubFlowApp() {
     }
     val shellTarget = if (screen is AppScreen.Player) lastShellScreen else screen
 
+    fun contentPage(target: AppScreen): Boolean = when (target) {
+        is AppScreen.Home,
+        is AppScreen.Library,
+        is AppScreen.Tasks,
+        is AppScreen.SettingsHome,
+        is AppScreen.Appearance,
+        is AppScreen.Translate,
+        is AppScreen.Language,
+        is AppScreen.SubtitleSettings,
+        is AppScreen.Playback,
+        is AppScreen.Storage,
+        is AppScreen.FileBrowser,
+        is AppScreen.Picker,
+        is AppScreen.About,
+        is AppScreen.Models,
+        is AppScreen.Result,
+        is AppScreen.Overlay,
+        -> true
+        else -> false
+    }
+
     fun tabFor(target: AppScreen): AppTab? = when (target) {
         is AppScreen.Home -> AppTab.HOME
         is AppScreen.Library -> AppTab.LIBRARY
@@ -456,16 +478,28 @@ fun SubFlowApp() {
             // Deeper pages keep the crossfade so the bar/size never jumps.
             val fromTab = tabFor(initialState)
             val toTab = tabFor(targetState)
-            if (fromTab != null && toTab != null && fromTab != toTab) {
-                val forward = navForward
-                (slideInHorizontally(tween(260)) { width ->
-                    if (forward) width else -width
-                } + fadeIn(tween(180))) togetherWith
-                    (slideOutHorizontally(tween(260)) { width ->
-                        if (forward) -width else width
-                    } + fadeOut(tween(140)))
-            } else {
-                fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+            val forward = navForward
+            when {
+                fromTab != null && toTab != null && fromTab != toTab -> {
+                    (slideInHorizontally(tween(260)) { width ->
+                        if (forward) width else -width
+                    } + fadeIn(tween(180))) togetherWith
+                        (slideOutHorizontally(tween(260)) { width ->
+                            if (forward) -width else width
+                        } + fadeOut(tween(140)))
+                }
+                // Second-level pages (settings subpages, file browser, results)
+                // also need a visible transition when going back; keep it
+                // horizontal so it never reads as the old "jump up".
+                contentPage(initialState) && contentPage(targetState) -> {
+                    (slideInHorizontally(tween(240)) { width ->
+                        if (forward) width else -width
+                    } + fadeIn(tween(160))) togetherWith
+                        (slideOutHorizontally(tween(240)) { width ->
+                            if (forward) -width else width
+                        } + fadeOut(tween(140)))
+                }
+                else -> fadeIn(tween(180)) togetherWith fadeOut(tween(140))
             }
         },
         label = "screen",
@@ -887,18 +921,31 @@ fun SubFlowApp() {
     }
 
     val playerState = screen as? AppScreen.Player
-    if (playerState != null) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            PlayerScreen(
-                videoUri = playerState.uri,
-                videoName = playerState.name,
-                initialCues = playerState.cues,
-                initialSubtitleName = playerState.subtitleName,
-                onBack = {
-                    recentProjects = SubtitleProjectStore.list(context)
-                    go(playerBackTo, forward = false)
-                },
-            )
+    var lastPlayerState by remember { mutableStateOf<AppScreen.Player?>(null) }
+    LaunchedEffect(playerState) {
+        if (playerState != null) lastPlayerState = playerState
+    }
+    // Fade the player in/out instead of removing it in one frame; the shell
+    // underneath already shows the destination page.
+    AnimatedVisibility(
+        visible = playerState != null,
+        enter = fadeIn(tween(200)),
+        exit = fadeOut(tween(180)),
+    ) {
+        val shown = playerState ?: lastPlayerState
+        if (shown != null) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                PlayerScreen(
+                    videoUri = shown.uri,
+                    videoName = shown.name,
+                    initialCues = shown.cues,
+                    initialSubtitleName = shown.subtitleName,
+                    onBack = {
+                        recentProjects = SubtitleProjectStore.list(context)
+                        go(playerBackTo, forward = false)
+                    },
+                )
+            }
         }
     }
     }

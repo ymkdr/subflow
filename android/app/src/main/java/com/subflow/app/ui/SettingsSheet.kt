@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,10 +58,6 @@ private fun SettingsBody(
     style: SubtitleStyle,
     onStyleChange: (SubtitleStyle) -> Unit,
     onEdit: () -> Unit,
-    speed: Float,
-    onSpeedChange: (Float) -> Unit,
-    videoDelayMs: Int,
-    onVideoDelayChange: (Int) -> Unit,
     compact: Boolean,
 ) {
     Column(
@@ -103,46 +98,12 @@ private fun SettingsBody(
             onChange = { onStyleChange(style.copy(fontSizeSp = it)) },
         )
         SettingSlider(
-            title = "同步偏移",
+            title = "全局同步偏移",
             valueText = String.format(Locale.US, "%+.1f s", style.offsetMs / 1000f),
             value = style.offsetMs.toFloat(),
             range = -10_000f..10_000f,
             onChange = { onStyleChange(style.copy(offsetMs = it.roundToLong())) },
         )
-
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-
-        Text("播放速度", style = MaterialTheme.typography.titleSmall)
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { option ->
-                FilterChip(
-                    selected = speed == option,
-                    onClick = { onSpeedChange(option) },
-                    label = { Text(if (option == 1f) "1.0×" else option.toString() + "×") },
-                )
-            }
-        }
-
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-
-        Text("字幕延迟（本视频）", style = MaterialTheme.typography.titleSmall)
-        Text(
-            String.format(Locale.US, "%+.1f s", videoDelayMs / 1000f) +
-                " · 只影响这一个视频，可随时归零",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(-500, -100, 100, 500).forEach { delta ->
-                OutlinedButton(onClick = { onVideoDelayChange(videoDelayMs + delta) }) {
-                    Text(String.format(Locale.US, "%+.1f", delta / 1000f))
-                }
-            }
-            OutlinedButton(onClick = { onVideoDelayChange(0) }) { Text("归零") }
-        }
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
@@ -196,10 +157,6 @@ fun SettingsSheet(
     style: SubtitleStyle,
     onStyleChange: (SubtitleStyle) -> Unit,
     onEdit: () -> Unit = {},
-    speed: Float = 1f,
-    onSpeedChange: (Float) -> Unit = {},
-    videoDelayMs: Int = 0,
-    onVideoDelayChange: (Int) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -211,10 +168,6 @@ fun SettingsSheet(
             style = style,
             onStyleChange = onStyleChange,
             onEdit = onEdit,
-            speed = speed,
-            onSpeedChange = onSpeedChange,
-            videoDelayMs = videoDelayMs,
-            onVideoDelayChange = onVideoDelayChange,
             compact = false,
         )
     }
@@ -226,10 +179,6 @@ fun SettingsPanel(
     style: SubtitleStyle,
     onStyleChange: (SubtitleStyle) -> Unit,
     onEdit: () -> Unit = {},
-    speed: Float = 1f,
-    onSpeedChange: (Float) -> Unit = {},
-    videoDelayMs: Int = 0,
-    onVideoDelayChange: (Int) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     Dialog(
@@ -271,10 +220,6 @@ fun SettingsPanel(
                             style = style,
                             onStyleChange = onStyleChange,
                             onEdit = onEdit,
-                            speed = speed,
-                            onSpeedChange = onSpeedChange,
-                            videoDelayMs = videoDelayMs,
-                            onVideoDelayChange = onVideoDelayChange,
                             compact = true,
                         )
                     }
