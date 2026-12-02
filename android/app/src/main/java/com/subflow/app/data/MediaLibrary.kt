@@ -86,16 +86,57 @@ object MediaLibrary {
                 selectionArgs = arrayOf(target.folder.trimEnd('/') + "/"),
             )
             if (sameFolder.isNotEmpty()) {
-                return sameFolder
-                    .distinctBy { it.uri }
-                    .sortedBy { it.name.lowercase(java.util.Locale.getDefault()) }
+                return seriesSorted(
+                    sameFolder.distinctBy { it.uri },
+                    target.name,
+                )
             }
         }
         // Older devices only expose a basename as "folder"; fall back to the
         // full scan there rather than returning a wrong folder.
         val all = query(context)
-        return all.filter { it.folder == target.folder && it.audioOnly == target.audioOnly }
-            .sortedBy { it.name.lowercase(java.util.Locale.getDefault()) }
+        return seriesSorted(
+            all.filter { it.folder == target.folder && it.audioOnly == target.audioOnly },
+            target.name,
+        )
+    }
+
+    /**
+     * Keep the queue to one series when the file names make that obvious
+     * (第01集 / EP01 / S01E01 / 01.mp4), otherwise keep the whole folder.
+     * Episode numbers drive the order, so 第10集 comes after 第9集.
+     */
+    private fun seriesSorted(files: List<LocalMedia>, targetName: String): List<LocalMedia> {
+        val targetKey = seriesKey(targetName)
+        val grouped = if (targetKey != null) {
+            files.filter { seriesKey(it.name) == targetKey }
+        } else {
+            emptyList()
+        }
+        val chosen = if (grouped.size >= 2) grouped else files
+        return chosen.sortedWith(
+            compareBy<LocalMedia> { episodeNumber(it.name) }
+                .thenBy { it.name.lowercase(java.util.Locale.getDefault()) },
+        )
+    }
+
+    private fun seriesKey(name: String): String? {
+        val base = name.substringBeforeLast('.').lowercase().trim()
+        val episode = Regex(
+            """(s\d{1,2}e\d{1,3}|ep?\s*\d{1,3}|第\s*\d{1,3}\s*[集话話]|\b\d{1,3}\b)""",
+        )
+        if (!episode.containsMatchIn(base)) return null
+        val stripped = base
+            .replace(episode, " ")
+            .replace(Regex("""[\s._\-\[\]()（）]+"""), " ")
+            .trim()
+        return stripped.takeIf { it.length >= 2 }
+    }
+
+    private fun episodeNumber(name: String): Int {
+        val base = name.substringBeforeLast('.')
+        return Regex("""\d{1,4}""").findAll(base)
+            .lastOrNull()?.value?.toIntOrNull() ?: Int.MAX_VALUE
     }
 
     fun queryImages(context: Context): List<LocalImage> {
