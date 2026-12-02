@@ -733,6 +733,15 @@ fun SubFlowApp() {
             onAddFavoriteFiles = {
                 go(AppScreen.MultiPicker(null))
             },
+            onRenamePlaylist = { playlistId, name ->
+                libraryData = libraryStore.renamePlaylist(playlistId, name)
+            },
+            onDeletePlaylist = { playlistId ->
+                libraryData = libraryStore.deletePlaylist(playlistId)
+            },
+            onRemoveFavorite = { uri, name ->
+                libraryData = libraryStore.toggleFavorite(uri, name)
+            },
             onClearHistory = {
                 libraryData = libraryStore.clearHistory()
             },

@@ -112,6 +112,21 @@ class LibraryStore(context: Context) {
         return data.copy(playlists = playlists).also(::persist)
     }
 
+    fun renamePlaylist(playlistId: String, name: String): LibraryData {
+        val data = load()
+        val playlists = data.playlists.map { playlist ->
+            if (playlist.id == playlistId) playlist.copy(name = name) else playlist
+        }
+        return data.copy(playlists = playlists).also(::persist)
+    }
+
+    fun deletePlaylist(playlistId: String): LibraryData {
+        val data = load()
+        return data.copy(
+            playlists = data.playlists.filterNot { it.id == playlistId },
+        ).also(::persist)
+    }
+
     fun movePlaylistItem(playlistId: String, from: Int, to: Int): LibraryData {
         val data = load()
         val playlists = data.playlists.map { playlist ->
