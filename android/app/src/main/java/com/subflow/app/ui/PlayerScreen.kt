@@ -944,7 +944,7 @@ fun PlayerScreen(
                 },
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(end = 8.dp)
+                    .padding(end = 28.dp)
                     .background(Color.Black.copy(alpha = 0.28f), CircleShape),
             ) {
                 Icon(
