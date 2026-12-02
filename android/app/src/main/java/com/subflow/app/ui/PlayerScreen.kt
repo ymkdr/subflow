@@ -153,6 +153,7 @@ import com.subflow.app.data.LocalMedia
 import com.subflow.app.data.MediaLibrary
 import com.subflow.app.data.PlayerPreferences
 import com.subflow.app.data.PlayerStateStore
+import com.subflow.app.data.library.LibraryStore
 import com.subflow.app.data.SubtitleCue
 import com.subflow.app.data.SubtitleDisplayMode
 import com.subflow.app.data.SubtitleEditStore
@@ -209,6 +210,7 @@ fun PlayerScreen(
     val scope = rememberCoroutineScope()
     val preferences = remember { PlayerPreferences(context) }
     val stateStore = remember { PlayerStateStore(context) }
+    val libraryStore = remember { LibraryStore(context) }
     val activity = remember(context) { context.findPlayerActivity() }
     var style by remember { mutableStateOf(preferences.load()) }
     // Current media can change when the user goes to the previous/next file.
@@ -396,6 +398,10 @@ fun PlayerScreen(
                     playbackError = null
                 }
                 if (playbackState == Player.STATE_ENDED) {
+                    runCatching {
+                        stateStore.setPosition(currentUri.toString(), 0L)
+                        libraryStore.updateHistoryPosition(currentUri.toString(), 0L)
+                    }
                     when (endAction) {
                         1 -> if (exoPlayer.hasNextMediaItem()) {
                             exoPlayer.seekToNextMediaItem()
@@ -523,6 +529,10 @@ fun PlayerScreen(
             when (exoPlayer.playbackState) {
                 Player.STATE_IDLE -> {
                     runCatching {
+                        val resume = stateStore.position(currentUri.toString())
+                        if (exoPlayer.currentPosition == 0L && resume > 5_000L) {
+                            exoPlayer.seekTo(resume)
+                        }
                         exoPlayer.prepare()
                         exoPlayer.play()
                     }
@@ -531,12 +541,23 @@ fun PlayerScreen(
                     exoPlayer.seekToDefaultPosition()
                     exoPlayer.play()
                 }
-                else -> if (!exoPlayer.playWhenReady) exoPlayer.play()
+                else -> {
+                    val resume = stateStore.position(currentUri.toString())
+                    if (exoPlayer.currentPosition == 0L && resume > 5_000L) {
+                        exoPlayer.seekTo(resume)
+                    }
+                    if (!exoPlayer.playWhenReady) exoPlayer.play()
+                }
             }
             return@LaunchedEffect
         }
         runCatching {
-            exoPlayer.setMediaItem(playbackMediaItem(currentUri, currentName))
+            val resume = stateStore.position(currentUri.toString())
+                .takeIf { it > 5_000L } ?: 0L
+            exoPlayer.setMediaItem(
+                playbackMediaItem(currentUri, currentName),
+                resume,
+            )
             exoPlayer.prepare()
             exoPlayer.play()
         }
@@ -555,6 +576,23 @@ fun PlayerScreen(
             exoPlayer.setMediaItems(items, index, exoPlayer.currentPosition)
             exoPlayer.prepare()
             exoPlayer.play()
+        }
+    }
+
+    // Keep a resume point for every video, including playlist transitions.
+    // SharedPreferences is cheap; the history JSON is only written every 10 s.
+    LaunchedEffect(exoPlayer, currentUri) {
+        var tick = 0
+        while (true) {
+            delay(2_000)
+            tick++
+            val at = exoPlayer.currentPosition
+            if (at > 0L && exoPlayer.playbackState != Player.STATE_ENDED) {
+                stateStore.setPosition(currentUri.toString(), at)
+                if (tick % 5 == 0) {
+                    libraryStore.updateHistoryPosition(currentUri.toString(), at)
+                }
+            }
         }
     }
 
@@ -606,6 +644,16 @@ fun PlayerScreen(
     }
 
     fun leavePlayer() {
+        // Persist the resume point before the service releases the item.
+        runCatching {
+            val at = exoPlayer.currentPosition
+            if (at > 0L) {
+                stateStore.setPosition(currentUri.toString(), at)
+                libraryStore.updateHistoryPosition(currentUri.toString(), at)
+            }
+        }
+        // Stop only after the resume point is written; stop() resets position.
+        runCatching { exoPlayer.stop() }
         // Restore the shell orientation before navigating; doing it only in
         // onDispose showed a frame of landscape Home before it rotated back.
         runCatching {
@@ -615,9 +663,7 @@ fun PlayerScreen(
     }
 
     BackHandler {
-        // Stop first so the decoder is released before the transition starts;
-        // leaving release() to onDispose made the back navigation stutter.
-        runCatching { exoPlayer.stop() }
+        // leavePlayer() saves the resume point, then stops the decoder.
         leavePlayer()
     }
 

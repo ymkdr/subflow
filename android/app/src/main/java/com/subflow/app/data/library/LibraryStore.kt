@@ -61,10 +61,27 @@ class LibraryStore(context: Context) {
     /** Remember that a file was opened; newest first, capped at 200 entries. */
     fun recordOpen(uri: String, name: String, positionMs: Long = 0L): LibraryData {
         val data = load()
+        val previous = data.history.firstOrNull { it.uri == uri }
+        val keptPosition = if (positionMs <= 0L) previous?.positionMs ?: 0L else positionMs
         val updated = listOf(
-            LibraryVideo(uri = uri, name = name, lastOpenedAt = System.currentTimeMillis(), positionMs = positionMs),
+            LibraryVideo(
+                uri = uri,
+                name = name,
+                lastOpenedAt = System.currentTimeMillis(),
+                positionMs = keptPosition,
+            ),
         ) + data.history.filterNot { it.uri == uri }
         return data.copy(history = updated.take(MAX_HISTORY)).also(::persist)
+    }
+
+    /** Keep the resume point in sync without reordering the history list. */
+    fun updateHistoryPosition(uri: String, positionMs: Long): LibraryData {
+        val data = load()
+        if (data.history.none { it.uri == uri }) return data
+        val updated = data.history.map {
+            if (it.uri == uri) it.copy(positionMs = positionMs.coerceAtLeast(0L)) else it
+        }
+        return data.copy(history = updated).also(::persist)
     }
 
     fun toggleFavorite(uri: String, name: String): LibraryData {

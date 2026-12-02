@@ -586,6 +586,11 @@ fun SubFlowApp() {
                     ),
                 )
             },
+            continueWatching = libraryData.history.filter { it.positionMs > 5_000L }.take(6),
+            onOpenHistoryVideo = { video ->
+                playerBackTo = AppScreen.Home
+                go(AppScreen.Player(Uri.parse(video.uri), video.name))
+            },
             onResumePending = {
                 val checkpoint = pendingCheckpoint ?: return@HomeScreen
                 val savedLanguage = runCatching {
