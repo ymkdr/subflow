@@ -145,6 +145,12 @@ private fun SettingsBody(
             Text("编辑字幕时间 / 文字")
         }
         Spacer(Modifier.height(6.dp))
+        Text(
+            "播放页显示控制层后，直接拖动字幕框；双指可缩放。位置会保存。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
         Button(onClick = { onStyleChange(SubtitleStyle()) }, modifier = Modifier.fillMaxWidth()) {
             Text("恢复默认")
         }

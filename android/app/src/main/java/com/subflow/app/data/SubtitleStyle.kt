@@ -14,6 +14,11 @@ data class SubtitleStyle(
     val offsetMs: Long = 0L,
     val position: SubtitlePosition = SubtitlePosition.BOTTOM,
     val displayMode: SubtitleDisplayMode = SubtitleDisplayMode.TRANSLATION,
+    /** Free drag offset as a fraction of screen size, roughly -0.35..0.35. */
+    val offsetX: Float = 0f,
+    val offsetY: Float = 0f,
+    /** Pinch zoom of the subtitle box, 0.7..2.0. */
+    val scale: Float = 1f,
 )
 
 class PlayerPreferences(context: Context) {
@@ -32,6 +37,9 @@ class PlayerPreferences(context: Context) {
             displayMode = runCatching {
                 SubtitleDisplayMode.valueOf(preferences.getString("display_mode", "TRANSLATION") ?: "TRANSLATION")
             }.getOrDefault(SubtitleDisplayMode.TRANSLATION),
+            offsetX = preferences.getFloat("subtitle_offset_x", 0f),
+            offsetY = preferences.getFloat("subtitle_offset_y", 0f),
+            scale = preferences.getFloat("subtitle_scale", 1f),
         )
     }
 
@@ -43,6 +51,9 @@ class PlayerPreferences(context: Context) {
             .putLong("offset_ms", style.offsetMs)
             .putString("position", style.position.name)
             .putString("display_mode", style.displayMode.name)
+            .putFloat("subtitle_offset_x", style.offsetX)
+            .putFloat("subtitle_offset_y", style.offsetY)
+            .putFloat("subtitle_scale", style.scale)
             .apply()
     }
 }

@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -113,6 +114,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.input.pointer.pointerInput
@@ -120,6 +122,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -141,6 +144,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.media3.ui.PlayerView
 import com.google.common.util.concurrent.MoreExecutors
 import com.subflow.app.R
@@ -196,6 +200,8 @@ fun PlayerScreen(
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
+    val density = LocalDensity.current
+    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val view = LocalView.current
     val snackbar = remember { SnackbarHostState() }
@@ -935,6 +941,28 @@ fun PlayerScreen(
                 .align(
                     if (style.position == SubtitlePosition.TOP) Alignment.TopCenter else Alignment.BottomCenter,
                 )
+                .zIndex(2f)
+                .offset(
+                    x = (configuration.screenWidthDp * style.offsetX).dp,
+                    y = (configuration.screenHeightDp * style.offsetY).dp,
+                )
+                .graphicsLayer {
+                    scaleX = style.scale
+                    scaleY = style.scale
+                }
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val nextX = (style.offsetX + pan.x / screenWidthPx)
+                            .coerceIn(-0.35f, 0.35f)
+                        val nextY = (style.offsetY + pan.y / screenWidthPx)
+                            .coerceIn(-0.35f, 0.35f)
+                        style = style.copy(
+                            offsetX = nextX,
+                            offsetY = nextY,
+                            scale = (style.scale * zoom).coerceIn(0.7f, 2f),
+                        )
+                    }
+                }
                 .padding(
                     top = if (style.position == SubtitlePosition.TOP) 92.dp else 0.dp,
                     bottom = if (style.position == SubtitlePosition.BOTTOM) 190.dp else 0.dp,
