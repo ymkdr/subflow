@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.Button
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.subflow.app.data.AsrLanguage
 import com.subflow.app.data.SavedSubtitleProject
+import com.subflow.app.data.library.LibraryVideo
 
 /**
  * Home (batch 2 layout).
@@ -88,6 +90,8 @@ fun HomeScreen(
     onCancelRunning: () -> Unit = {},
     recentProjects: List<SavedSubtitleProject> = emptyList(),
     onOpenProject: (SavedSubtitleProject) -> Unit = {},
+    continueWatching: List<LibraryVideo> = emptyList(),
+    onOpenHistoryVideo: (LibraryVideo) -> Unit = {},
     scrollState: ScrollState,
 ) {
     var showOptions by remember { mutableStateOf(false) }
@@ -237,6 +241,24 @@ fun HomeScreen(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+
+        if (continueWatching.isNotEmpty()) {
+            Spacer(Modifier.height(26.dp))
+            SectionHeader(
+                title = "继续观看",
+                actionLabel = "历史",
+                onAction = onOpenLibrary,
+            )
+            Spacer(Modifier.height(8.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                items(continueWatching.take(6)) { video ->
+                    ContinueWatchingCard(video = video, onClick = { onOpenHistoryVideo(video) })
+                }
+            }
         }
 
         Spacer(Modifier.height(26.dp))
@@ -419,6 +441,51 @@ private fun SectionHeader(
             }
         }
     }
+}
+
+@Composable
+private fun ContinueWatchingCard(
+    video: LibraryVideo,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .width(220.dp)
+            .defaultMinSize(minHeight = 92.dp)
+            .appCard(RoundedCornerShape(14.dp))
+            .clickable { onClick() }
+            .padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Filled.PlayArrow,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.height(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                video.name.ifBlank { "视频" },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "看到 " + formatWatchPosition(video.positionMs),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+private fun formatWatchPosition(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    val m = total / 60
+    val s = total % 60
+    return m.toString() + ":" + s.toString().padStart(2, '0')
 }
 
 @Composable

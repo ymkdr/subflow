@@ -14,6 +14,13 @@ class PlayerStateStore(context: Context) {
 
     fun subtitleDelayMs(uri: String): Int = prefs.getInt("delay_$uri", 0)
 
+    /** Last playback position in ms, used for resume. */
+    fun position(uri: String): Long = prefs.getLong("position_$uri", 0L)
+
+    fun setPosition(uri: String, value: Long) {
+        prefs.edit().putLong("position_$uri", value).apply()
+    }
+
     /** Keep audio playing when the app leaves the foreground. */
     var backgroundPlayback: Boolean
         get() = prefs.getBoolean("background_playback", false)
