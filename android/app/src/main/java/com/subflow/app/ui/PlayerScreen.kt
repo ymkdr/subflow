@@ -202,6 +202,7 @@ fun PlayerScreen(
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
+    val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val view = LocalView.current
     val snackbar = remember { SnackbarHostState() }
@@ -501,6 +502,22 @@ fun PlayerScreen(
     // so a big library meant seconds of black screen before the first frame.
     // Re-entering the same item must also recover from IDLE (stop() on back
     // leaves the media item in place) instead of waiting for a manual tap.
+    // Some controllers connect with playWhenReady=true but stay stuck in
+    // BUFFERING/IDLE with position 0; one delayed retry avoids the old "tap
+    // pause, then play" workaround. It does not touch a video already playing.
+    LaunchedEffect(exoPlayer, currentUri) {
+        delay(900)
+        if (!exoPlayer.isPlaying &&
+            exoPlayer.currentPosition == 0L &&
+            exoPlayer.playbackState != Player.STATE_ENDED
+        ) {
+            runCatching {
+                exoPlayer.prepare()
+                exoPlayer.play()
+            }
+        }
+    }
+
     LaunchedEffect(exoPlayer, currentUri) {
         if (exoPlayer.currentMediaItem?.mediaId == currentUri.toString()) {
             when (exoPlayer.playbackState) {
@@ -575,7 +592,10 @@ fun PlayerScreen(
         }
     }
 
+    // Dragging updates style every frame; debounce the SharedPreferences write
+    // so the gesture stays smooth instead of doing disk I/O per pixel.
     LaunchedEffect(style) {
+        delay(220)
         preferences.save(style)
     }
 
@@ -954,8 +974,8 @@ fun PlayerScreen(
                     detectTransformGestures { _, pan, zoom, _ ->
                         val nextX = (style.offsetX + pan.x / screenWidthPx)
                             .coerceIn(-0.35f, 0.35f)
-                        val nextY = (style.offsetY + pan.y / screenWidthPx)
-                            .coerceIn(-0.35f, 0.35f)
+                        val nextY = (style.offsetY + pan.y / screenHeightPx)
+                            .coerceIn(-0.28f, 0.30f)
                         style = style.copy(
                             offsetX = nextX,
                             offsetY = nextY,
