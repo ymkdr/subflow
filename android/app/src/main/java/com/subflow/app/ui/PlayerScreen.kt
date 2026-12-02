@@ -62,6 +62,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.PictureInPicture
@@ -157,6 +158,7 @@ import com.subflow.app.data.SleepTimerHub
 import com.subflow.app.data.SrtWriter
 import com.subflow.app.data.SubtitleRepository
 import com.subflow.app.data.SubtitleStyle
+import com.subflow.app.data.library.LibraryPlaylist
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -183,6 +185,10 @@ fun PlayerScreen(
     videoName: String,
     initialCues: List<SubtitleCue> = emptyList(),
     initialSubtitleName: String = "",
+    favorites: Set<String> = emptySet(),
+    playlists: List<LibraryPlaylist> = emptyList(),
+    onToggleFavorite: (String, String) -> Unit = { _, _ -> },
+    onAddToPlaylist: (String, String) -> Unit = { _, _ -> },
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -265,6 +271,10 @@ fun PlayerScreen(
     var isPlaying by remember { mutableStateOf(false) }
     val sleepMinutes by SleepTimerHub.minutes.collectAsState()
     var showSleepPicker by remember { mutableStateOf(false) }
+    var showQueue by remember { mutableStateOf(false) }
+    var showPlaylistPicker by remember { mutableStateOf(false) }
+    var queueRepeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
+    var queueShuffle by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
     var showTranslate by remember { mutableStateOf(false) }
@@ -389,6 +399,14 @@ fun PlayerScreen(
                 embeddedSelected = text.any { it.isSelected }
             }
 
+            override fun onRepeatModeChanged(repeatMode: Int) {
+                queueRepeatMode = repeatMode
+            }
+
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                queueShuffle = shuffleModeEnabled
+            }
+
             override fun onCues(cueGroup: CueGroup) {
                 // Render embedded text tracks through our own overlay: PlayerView's
                 // subtitle view would be mirrored together with the video.
@@ -479,6 +497,11 @@ fun PlayerScreen(
             exoPlayer.prepare()
             exoPlayer.play()
         }
+    }
+
+    LaunchedEffect(exoPlayer) {
+        queueRepeatMode = exoPlayer.repeatMode
+        queueShuffle = exoPlayer.shuffleModeEnabled
     }
 
     LaunchedEffect(exoPlayer, speed) {
@@ -670,6 +693,49 @@ fun PlayerScreen(
         }
     }
 
+    fun ensureQueuePlaylist() {
+        if (queue.isEmpty() || exoPlayer.mediaItemCount == queue.size) return
+        val index = queue.indexOfFirst { it.uri == currentUri }.coerceAtLeast(0)
+        runCatching {
+            exoPlayer.setMediaItems(
+                queue.map { playbackMediaItem(it.uri, it.name) },
+                index,
+                exoPlayer.currentPosition,
+            )
+            exoPlayer.prepare()
+        }
+    }
+
+    fun playQueueIndex(index: Int) {
+        if (index !in queue.indices) return
+        ensureQueuePlaylist()
+        runCatching {
+            exoPlayer.seekToDefaultPosition(index)
+            exoPlayer.play()
+        }
+        controlsVisible = true
+        interactionAt++
+    }
+
+    fun changePlaybackMode(mode: Int) {
+        runCatching {
+            when (mode) {
+                1 -> {
+                    exoPlayer.shuffleModeEnabled = true
+                    exoPlayer.repeatMode = Player.REPEAT_MODE_OFF
+                }
+                2 -> {
+                    exoPlayer.shuffleModeEnabled = false
+                    exoPlayer.repeatMode = Player.REPEAT_MODE_ONE
+                }
+                else -> {
+                    exoPlayer.shuffleModeEnabled = false
+                    exoPlayer.repeatMode = Player.REPEAT_MODE_OFF
+                }
+            }
+        }
+    }
+
     fun applyAudioSelection(index: Int) {
         val group = audioGroups.getOrNull(index) ?: return
         val params = exoPlayer.trackSelectionParameters.buildUpon()
@@ -712,11 +778,6 @@ fun PlayerScreen(
         onCycleText = ::cycleText,
         onScreenshot = ::captureFrame,
         canScreenshot = !isAudioOnly,
-        onLock = {
-            controlsLocked = true
-            controlsVisible = false
-            showMore = false
-        },
         sleepMinutes = sleepMinutes,
         onSleepTimer = { showSleepPicker = true },
     )
@@ -945,9 +1006,34 @@ fun PlayerScreen(
         )
         }
 
-        // Landscape: a small lock on the middle of the right edge, like other
-        // players. It is visible with the controls and stays visible while locked.
-        if (isLandscape && !inPip && (showControls || controlsLocked)) {
+        // Playback queue: bottom-right hamburger, same panel style as "more".
+        if (showControls && !inPip && !controlsLocked) {
+            IconButton(
+                onClick = {
+                    showQueue = true
+                    controlsVisible = true
+                    interactionAt++
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(
+                        end = 8.dp,
+                        bottom = if (isLandscape) 64.dp else 104.dp,
+                    )
+                    .background(Color.Black.copy(alpha = 0.32f), CircleShape),
+            ) {
+                Icon(
+                    Icons.Filled.Menu,
+                    contentDescription = "播放队列",
+                    tint = Color.White,
+                )
+            }
+        }
+
+        // A small lock on the middle of the right edge. It is visible with the
+        // controls and stays visible while locked, in both orientations.
+        if (!inPip && (showControls || controlsLocked)) {
             IconButton(
                 onClick = {
                     if (controlsLocked) {
@@ -967,28 +1053,6 @@ fun PlayerScreen(
                 Icon(
                     if (controlsLocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
                     contentDescription = if (controlsLocked) "解锁触控" else "锁定触控",
-                    tint = Color.White,
-                )
-            }
-        }
-
-        // Portrait keeps a single unlock button so the screen is not fully dead.
-        if (controlsLocked && !inPip && !isLandscape) {
-            IconButton(
-                onClick = {
-                    controlsLocked = false
-                    controlsVisible = true
-                    interactionAt++
-                },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(12.dp)
-                    .background(Color.Black.copy(alpha = 0.35f), CircleShape),
-            ) {
-                Icon(
-                    Icons.Filled.Lock,
-                    contentDescription = "解锁触控",
                     tint = Color.White,
                 )
             }
@@ -1336,6 +1400,94 @@ fun PlayerScreen(
         }
     }
 
+    if (showQueue) {
+        if (isLandscape) {
+            PlayerQueuePanel(
+                queue = queue,
+                queueIndex = queueIndex,
+                isFavorite = favorites.contains(currentUri.toString()),
+                repeatMode = queueRepeatMode,
+                shuffleEnabled = queueShuffle,
+                onPlayIndex = ::playQueueIndex,
+                onPrev = { if (queueIndex > 0) playQueueIndex(queueIndex - 1) },
+                onNext = {
+                    if (queueIndex >= 0 && queueIndex < queue.lastIndex) {
+                        playQueueIndex(queueIndex + 1)
+                    }
+                },
+                onToggleFavorite = {
+                    onToggleFavorite(currentUri.toString(), currentName)
+                },
+                onMode = ::changePlaybackMode,
+                onAddToPlaylist = { showPlaylistPicker = true },
+                onDismiss = { showQueue = false },
+            )
+        } else {
+            PlayerQueueSheet(
+                queue = queue,
+                queueIndex = queueIndex,
+                isFavorite = favorites.contains(currentUri.toString()),
+                repeatMode = queueRepeatMode,
+                shuffleEnabled = queueShuffle,
+                onPlayIndex = ::playQueueIndex,
+                onPrev = { if (queueIndex > 0) playQueueIndex(queueIndex - 1) },
+                onNext = {
+                    if (queueIndex >= 0 && queueIndex < queue.lastIndex) {
+                        playQueueIndex(queueIndex + 1)
+                    }
+                },
+                onToggleFavorite = {
+                    onToggleFavorite(currentUri.toString(), currentName)
+                },
+                onMode = ::changePlaybackMode,
+                onAddToPlaylist = { showPlaylistPicker = true },
+                onDismiss = { showQueue = false },
+            )
+        }
+    }
+
+    if (showPlaylistPicker) {
+        AlertDialog(
+            onDismissRequest = { showPlaylistPicker = false },
+            title = { Text("加入播放列表") },
+            text = {
+                if (playlists.isEmpty()) {
+                    Text("还没有播放列表，先到媒体库「列表」里新建一个。")
+                } else {
+                    Column {
+                        playlists.forEach { playlist ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onAddToPlaylist(playlist.id, currentUri.toString())
+                                        showPlaylistPicker = false
+                                    }
+                                    .padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    playlist.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    playlist.uris.size.toString() + " 个",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showPlaylistPicker = false }) { Text("关闭") }
+            },
+        )
+    }
+
     if (showSettings) {
         if (isLandscape) {
             SettingsPanel(
@@ -1448,15 +1600,9 @@ private fun SleepTimerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("睡眠定时") },
+        title = { Text("定时关闭") },
         text = {
             Column {
-                Text(
-                    "上下滑动选择时间，到点自动暂停播放。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     NumberWheel(
                         value = hours,
@@ -1472,12 +1618,6 @@ private fun SleepTimerDialog(
                     )
                     Text("分钟", style = MaterialTheme.typography.bodyMedium)
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "0 小时 0 分钟 = 关闭定时",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         },
         confirmButton = {
@@ -1567,6 +1707,214 @@ private fun saveScreenshotToGallery(
     true
 }.getOrDefault(false)
 
+@Composable
+private fun QueueBody(
+    queue: List<LocalMedia>,
+    queueIndex: Int,
+    isFavorite: Boolean,
+    repeatMode: Int,
+    shuffleEnabled: Boolean,
+    onPlayIndex: (Int) -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onMode: (Int) -> Unit,
+    onAddToPlaylist: () -> Unit,
+    compact: Boolean,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = if (compact) 14.dp else 20.dp)
+            .padding(bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            if (queue.isEmpty()) "同目录没有其他视频" else "同目录 · " +
+                (queueIndex + 1).coerceAtLeast(1) + "/" + queue.size,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (queue.isEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "当前文件不在媒体库目录里，所以没有自动队列。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            queue.forEachIndexed { index, item ->
+                val selected = index == queueIndex
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            if (selected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            },
+                            RoundedCornerShape(10.dp),
+                        )
+                        .clickable { onPlayIndex(index) }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            item.name.ifBlank { "视频" },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            if (selected) "正在播放" else "第 " + (index + 1) + " 个",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        SectionLabel("跳转")
+        SettingRow("上一集", enabled = queueIndex > 0, onClick = onPrev)
+        SettingRow(
+            "下一集",
+            enabled = queueIndex >= 0 && queueIndex < queue.lastIndex,
+            onClick = onNext,
+        )
+
+        SectionLabel("播放模式")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(
+                selected = repeatMode == Player.REPEAT_MODE_OFF && !shuffleEnabled,
+                onClick = { onMode(0) },
+                label = { Text("顺序") },
+            )
+            FilterChip(
+                selected = shuffleEnabled,
+                onClick = { onMode(1) },
+                label = { Text("随机") },
+            )
+            FilterChip(
+                selected = repeatMode == Player.REPEAT_MODE_ONE && !shuffleEnabled,
+                onClick = { onMode(2) },
+                label = { Text("单曲循环") },
+            )
+        }
+
+        SectionLabel("操作")
+        ToggleRow("收藏本视频", isFavorite, { onToggleFavorite() })
+        SettingRow("加入播放列表", onClick = onAddToPlaylist)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerQueueSheet(
+    queue: List<LocalMedia>,
+    queueIndex: Int,
+    isFavorite: Boolean,
+    repeatMode: Int,
+    shuffleEnabled: Boolean,
+    onPlayIndex: (Int) -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onMode: (Int) -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        scrimColor = Color.Transparent,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+    ) {
+        Column(Modifier.padding(top = 16.dp)) {
+            Text(
+                "播放队列",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+            QueueBody(
+                queue, queueIndex, isFavorite, repeatMode, shuffleEnabled,
+                onPlayIndex, onPrev, onNext, onToggleFavorite, onMode,
+                onAddToPlaylist, compact = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerQueuePanel(
+    queue: List<LocalMedia>,
+    queueIndex: Int,
+    isFavorite: Boolean,
+    repeatMode: Int,
+    shuffleEnabled: Boolean,
+    onPlayIndex: (Int) -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onMode: (Int) -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        DisposableEffect(dialogWindow) {
+            dialogWindow?.let { window ->
+                window.setDimAmount(0f)
+                window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+            }
+            onDispose { }
+        }
+        var shown by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { shown = true }
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().clickable { onDismiss() })
+            AnimatedVisibility(
+                visible = shown,
+                enter = slideInVertically(tween(240), initialOffsetY = { it }) + fadeIn(tween(160)),
+                modifier = Modifier.align(Alignment.BottomEnd),
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(0.5f),
+                    color = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp),
+                    tonalElevation = 2.dp,
+                ) {
+                    Column(Modifier.padding(top = 18.dp)) {
+                        Text(
+                            "播放队列",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        QueueBody(
+                            queue, queueIndex, isFavorite, repeatMode, shuffleEnabled,
+                            onPlayIndex, onPrev, onNext, onToggleFavorite, onMode,
+                            onAddToPlaylist, compact = true,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 private fun trackLabel(format: Format, fallback: String): String {
     format.label?.takeIf { it.isNotBlank() }?.let { return it }
     val language = format.language?.lowercase()?.substringBefore('-')
@@ -1591,7 +1939,6 @@ private data class TrackUi(
     val onCycleText: () -> Unit,
     val onScreenshot: () -> Unit,
     val canScreenshot: Boolean,
-    val onLock: () -> Unit,
     val sleepMinutes: Int,
     val onSleepTimer: () -> Unit,
 )
@@ -1699,11 +2046,10 @@ private fun MoreBody(
             SettingRow(title = "截图当前画面", onClick = tracks.onScreenshot)
         }
         SettingRow(
-            title = "睡眠定时",
+            title = "定时关闭",
             value = if (tracks.sleepMinutes <= 0) "关闭" else tracks.sleepMinutes.toString() + " 分钟",
             onClick = tracks.onSleepTimer,
         )
-        SettingRow(title = "锁定触控", onClick = tracks.onLock)
         ToggleRow("后台播放", backgroundPlayback, onBackgroundChange)
 
         SectionLabel("字幕")

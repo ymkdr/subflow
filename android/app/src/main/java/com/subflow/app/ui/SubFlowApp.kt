@@ -43,6 +43,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.subflow.app.data.GenerationHub
 import com.subflow.app.data.LocalMedia
+import com.subflow.app.data.MediaLibrary
 import com.subflow.app.data.PlayerStateStore
 import com.subflow.app.data.library.LibraryData
 import com.subflow.app.data.library.LibraryStore
@@ -61,6 +62,8 @@ import com.subflow.app.ui.tasks.TasksScreen
 import com.subflow.app.ui.theme.AppearanceSettings
 import com.subflow.app.ui.theme.ThemeMode
 import com.subflow.app.ui.theme.ThemeHub
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.subflow.app.data.GenerationStatus
 import com.subflow.app.data.SubtitleCue
 import com.subflow.app.data.SavedSubtitleProject
@@ -160,6 +163,14 @@ fun SubFlowApp() {
     // Batch 1 library seam: history/favorites/playlists live here, UI comes later.
     val libraryStore = remember { LibraryStore(context) }
     var libraryData by remember { mutableStateOf<LibraryData>(libraryStore.load()) }
+    var mediaNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(libraryData.playlists, libraryData.favorites) {
+        mediaNames = withContext(Dispatchers.IO) {
+            runCatching {
+                MediaLibrary.query(context).associate { it.uri.toString() to it.name }
+            }.getOrDefault(emptyMap())
+        }
+    }
 
     // Every way into the player (home project card, library, file browser,
     // notification intent) must land in the watch history. Recording at the
@@ -681,6 +692,7 @@ fun SubFlowApp() {
         AppScreen.Library -> LibraryScreen(
             projects = recentProjects,
             library = libraryData,
+            mediaName = { uri -> mediaNames[uri].orEmpty() },
             onBrowseFiles = {
                 browserBackTo = AppScreen.Library
                 go(AppScreen.FileBrowser)
@@ -699,6 +711,19 @@ fun SubFlowApp() {
             onOpenVideo = { video ->
                 playerBackTo = AppScreen.Library
                 go(AppScreen.Player(Uri.parse(video.uri), video.name))
+            },
+            onCreatePlaylist = { name ->
+                libraryData = libraryStore.createPlaylist(name)
+            },
+            onPlayUri = { uri, name ->
+                playerBackTo = AppScreen.Library
+                go(AppScreen.Player(Uri.parse(uri), name))
+            },
+            onRemoveFromPlaylist = { playlistId, uri ->
+                libraryData = libraryStore.removeFromPlaylist(playlistId, uri)
+            },
+            onMovePlaylistItem = { playlistId, from, to ->
+                libraryData = libraryStore.movePlaylistItem(playlistId, from, to)
             },
             onClearHistory = {
                 libraryData = libraryStore.clearHistory()
@@ -940,6 +965,14 @@ fun SubFlowApp() {
                     videoName = shown.name,
                     initialCues = shown.cues,
                     initialSubtitleName = shown.subtitleName,
+                    favorites = libraryData.favorites.map { it.uri }.toSet(),
+                    playlists = libraryData.playlists,
+                    onToggleFavorite = { uri, name ->
+                        libraryData = libraryStore.toggleFavorite(uri, name)
+                    },
+                    onAddToPlaylist = { playlistId, uri ->
+                        libraryData = libraryStore.addToPlaylist(playlistId, uri)
+                    },
                     onBack = {
                         recentProjects = SubtitleProjectStore.list(context)
                         go(playerBackTo, forward = false)
