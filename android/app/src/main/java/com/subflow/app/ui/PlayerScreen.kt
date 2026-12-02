@@ -156,6 +156,7 @@ import com.subflow.app.data.SubtitleProjectStore
 import com.subflow.app.data.SubtitleParser
 import com.subflow.app.data.SubtitlePosition
 import com.subflow.app.data.SleepTimerHub
+import com.subflow.app.data.SidecarSubtitles
 import com.subflow.app.data.SrtWriter
 import com.subflow.app.data.SubtitleRepository
 import com.subflow.app.data.SubtitleStyle
@@ -260,6 +261,21 @@ fun PlayerScreen(
                 .ifBlank { savedProject?.name.orEmpty() },
         )
     }
+    // B06: if the user granted a subtitle folder, auto-load a same-basename
+    // .srt/.ass/.vtt from it. MediaStore hides non-media files on Android 13+.
+    LaunchedEffect(currentUri, currentName) {
+        if (cues.isNotEmpty()) return@LaunchedEffect
+        val tree = stateStore.sidecarTreeUri
+        if (tree.isBlank()) return@LaunchedEffect
+        val found = withContext(Dispatchers.IO) {
+            runCatching { SidecarSubtitles.find(context, currentName, tree) }.getOrNull()
+        }
+        if (found != null) {
+            cues = found.cues
+            subtitleName = found.name
+        }
+    }
+
     // Also persists automatic generation and every edit; small JSON, no DB.
     LaunchedEffect(currentUri, cues) {
         if (cues.isNotEmpty()) {
