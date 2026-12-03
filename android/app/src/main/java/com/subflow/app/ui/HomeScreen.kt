@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,6 +46,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -136,8 +138,47 @@ fun HomeScreen(
             }
         }
 
-        // First run: three sentences that explain the whole flow, then never again.
         val onboardingContext = LocalContext.current
+
+        // Update check: silent, best effort, one prompt per launch at most.
+        var update by remember { mutableStateOf<com.subflow.app.data.UpdateInfo?>(null) }
+        LaunchedEffect(Unit) {
+            val found = com.subflow.app.data.UpdateChecker.check(onboardingContext)
+            if (found != null && found.url.isNotBlank()) update = found
+        }
+        val pendingUpdate = update
+        if (pendingUpdate != null) {
+            AlertDialog(
+                onDismissRequest = { update = null },
+                title = { Text("有新版本 " + pendingUpdate.versionName) },
+                text = {
+                    Text(
+                        pendingUpdate.notes.ifBlank { "建议更新到最新版本。" },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                onboardingContext.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(pendingUpdate.url),
+                                    ),
+                                )
+                            }
+                            update = null
+                        },
+                    ) { Text("去下载") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { update = null }) { Text("以后再说") }
+                },
+            )
+        }
+
+        // First run: three sentences that explain the whole flow, then never again.
         val prefs = remember {
             onboardingContext.getSharedPreferences(
                 "subflow_onboarding",

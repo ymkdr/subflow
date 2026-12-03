@@ -135,9 +135,33 @@ fun AboutScreen(onBack: () -> Unit) {
 
             Spacer(Modifier.height(16.dp))
 
+            Section("项目主页") {
+                Text(
+                    "源码、更新日志与问题反馈都在 GitHub。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("https://github.com/ymkdr/subflow"),
+                                ),
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("github.com/ymkdr/subflow") }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
             Section("隐私说明") {
                 Bullet("视频、音频和识别全部在本机完成，不上传服务器。")
-                Bullet("翻译时只把字幕文本发给你在设置里选择的服务（例如 DeepSeek）；视频、音频不会上传。该服务有自己的隐私政策。")
+                Bullet("翻译默认在本机离线完成，文本不出设备（语言包由 ML Kit 从 Google 下载，只含语言与版本）。切到大模型时，只把字幕文本发给你在设置里填写的服务（例如 DeepSeek）；视频、音频不会上传。")
                 Bullet("下载模型时会访问 hf-mirror 或 huggingface，只请求模型文件，不包含你的视频内容。")
                 Bullet("API Key 默认只在内存里；勾选“把 Key 保存在本机”后才写入本机存储（明文），可随时清空。")
                 Bullet("没有账号、广告、统计 SDK、崩溃上报；不上传使用记录。出问题请到「关于与诊断」复制诊断信息发给开发者。")
