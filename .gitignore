@@ -38,3 +38,7 @@ docs/evidence/
 # Build outputs & release artifacts (APKs, packages, signing material)
 dist/
 keys/
+
+# Local development notes and the original prototype (kept out of the repo)
+/docs/
+/prototype/
