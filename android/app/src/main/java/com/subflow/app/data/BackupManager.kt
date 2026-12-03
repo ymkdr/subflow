@@ -8,20 +8,35 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * Local-only backup of the library and player preferences. Deliberately small:
- * no videos, models or subtitle projects, so a backup stays a few KB.
+ * Local-only backup of the library, player preferences and subtitle projects.
+ * Deliberately small: no videos and no models, so a backup stays tiny, but the
+ * subtitle projects are included because reinstalling would otherwise lose work
+ * that cannot be regenerated for free.
  */
 object BackupManager {
     private const val ENTRY_LIBRARY = "library.json"
     private const val ENTRY_PLAYER = "shared_prefs/subflow_player.xml"
     private const val ENTRY_STATE = "shared_prefs/subflow_player_state.xml"
+    private const val PROJECT_DIR = "subtitle_projects"
+    private const val PROJECT_PREFIX = PROJECT_DIR + "/"
 
     fun export(context: Context, target: Uri): Boolean = runCatching {
         context.contentResolver.openOutputStream(target)?.use { output ->
             ZipOutputStream(output).use { zip ->
                 addFile(zip, ENTRY_LIBRARY, File(context.filesDir, "library.json"))
-                addFile(zip, ENTRY_PLAYER, File(context.dataDir, ENTRY_PLAYER))
-                addFile(zip, ENTRY_STATE, File(context.dataDir, ENTRY_STATE))
+                // Every preference file: theme, recognition language, translation
+                // engine, background, sidecar folder… A restore that silently
+                // resets them looks like a bug to the user.
+                File(context.dataDir, "shared_prefs")
+                    .listFiles { file -> file.isFile && file.name.endsWith(".xml") }
+                    ?.forEach { pref ->
+                        addFile(zip, "shared_prefs/" + pref.name, pref)
+                    }
+                File(context.filesDir, PROJECT_DIR)
+                    .listFiles { file -> file.isFile && file.name.endsWith(".json") }
+                    ?.forEach { project ->
+                        addFile(zip, PROJECT_PREFIX + project.name, project)
+                    }
             }
         } ?: error("无法写入备份")
         true
@@ -33,10 +48,14 @@ object BackupManager {
                 var entry: ZipEntry? = zip.nextEntry
                 while (entry != null) {
                     val name = entry.name
-                    val target = when (name) {
-                        ENTRY_LIBRARY -> File(context.filesDir, "library.json")
-                        ENTRY_PLAYER -> File(context.dataDir, ENTRY_PLAYER)
-                        ENTRY_STATE -> File(context.dataDir, ENTRY_STATE)
+                    val target = when {
+                        name == ENTRY_LIBRARY -> File(context.filesDir, "library.json")
+                        name.startsWith("shared_prefs/") && name.endsWith(".xml") &&
+                            name.count { it == '/' } == 1 ->
+                            File(context.dataDir, name)
+                        name.startsWith(PROJECT_PREFIX) && name.endsWith(".json") &&
+                            !name.contains("..") ->
+                            File(File(context.filesDir, PROJECT_DIR), name.removePrefix(PROJECT_PREFIX))
                         else -> null
                     }
                     if (target != null) {

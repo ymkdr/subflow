@@ -306,10 +306,51 @@ fun PlayerScreen(
         }
     }
 
+    var fingerprint by remember(currentUri) { mutableStateOf<String?>(null) }
+    var cachedFrame by remember(currentUri) { mutableStateOf<android.graphics.Bitmap?>(null) }
+
+    // B48 "秒开": show the last frame while the decoder warms up.
+    LaunchedEffect(currentUri) {
+        cachedFrame = withContext(Dispatchers.IO) {
+            runCatching { com.subflow.app.data.FrameCache.load(context, currentUri) }.getOrNull()
+        }
+    }
+
+    // B48: identify the file by content so a renamed/moved copy still finds
+    // its project. Runs once per file; a hit also re-saves under the new URI.
+    LaunchedEffect(currentUri) {
+        val hash = withContext(Dispatchers.IO) {
+            runCatching { com.subflow.app.data.MediaFingerprint.compute(context, currentUri) }.getOrNull()
+        } ?: return@LaunchedEffect
+        fingerprint = hash
+        if (cues.isNotEmpty()) return@LaunchedEffect
+        val relinked = withContext(Dispatchers.IO) {
+            runCatching { com.subflow.app.data.SubtitleProjectStore.findByFingerprint(context, hash) }
+                .getOrNull()
+        } ?: return@LaunchedEffect
+        if (relinked.cues.isEmpty()) return@LaunchedEffect
+        cues = relinked.cues
+        subtitleName = relinked.name
+        snackbar.showSnackbar("已按内容指纹找回这个视频的字幕")
+    }
+
     // Also persists automatic generation and every edit; small JSON, no DB.
     LaunchedEffect(currentUri, cues) {
         if (cues.isNotEmpty()) {
-            SubtitleProjectStore.save(context, currentUri.toString(), currentName, cues)
+            // Keep a real subtitle file name ("ep01.srt"); library-opened
+            // projects pass a generic label, which must not overwrite the name.
+            val saveName = subtitleName
+                .takeIf { name ->
+                    listOf(".srt", ".ass", ".ssa", ".vtt").any { name.lowercase().endsWith(it) }
+                }
+                ?: currentName
+            SubtitleProjectStore.save(
+                context,
+                currentUri.toString(),
+                saveName,
+                cues,
+                fingerprint = fingerprint,
+            )
         }
     }
     var positionMs by remember { mutableLongStateOf(0L) }
@@ -326,6 +367,13 @@ fun PlayerScreen(
     var showSeekDialog by remember { mutableStateOf(false) }
     var showStats by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
+    var showSavedPicker by remember { mutableStateOf(false) }
+    var savedProjects by remember { mutableStateOf<List<com.subflow.app.data.SavedSubtitleProject>>(emptyList()) }
+    val decoderSettings = remember { com.subflow.app.data.DecoderSettings(context) }
+    var forceSoftware by remember { mutableStateOf(decoderSettings.forceSoftware) }
+    var decoderName by remember { mutableStateOf<String?>(null) }
+    var droppedFrames by remember { mutableIntStateOf(0) }
+    var audioLanguageApplied by remember(currentUri) { mutableStateOf(false) }
     var bookmarks by remember(currentUri) { mutableStateOf<List<VideoBookmark>>(emptyList()) }
     val bookmarkStore = remember { BookmarkStore(context) }
     var immersive by remember { mutableStateOf(false) }
@@ -473,6 +521,34 @@ fun PlayerScreen(
                 }
                 textSelection = text.indexOfFirst { it.isSelected } + 1
                 embeddedSelected = text.any { it.isSelected }
+
+                // B39: honour "preferred audio language" once per media item.
+                if (!audioLanguageApplied && audio.isNotEmpty()) {
+                    audioLanguageApplied = true
+                    val preferred = com.subflow.app.data.AudioFxSettings(context)
+                        .preferredAudioLanguage
+                    if (preferred != com.subflow.app.data.AudioFxSettings.LANG_AUTO) {
+                        val match = audio.indexOfFirst { group ->
+                            group.getTrackFormat(0).language
+                                ?.lowercase()
+                                ?.startsWith(preferred) == true
+                        }
+                        if (match >= 0 && !audio[match].isSelected) {
+                            runCatching {
+                                exoPlayer.trackSelectionParameters = exoPlayer
+                                    .trackSelectionParameters
+                                    .buildUpon()
+                                    .setOverrideForType(
+                                        androidx.media3.common.TrackSelectionOverride(
+                                            audio[match].mediaTrackGroup,
+                                            0,
+                                        ),
+                                    )
+                                    .build()
+                            }
+                        }
+                    }
+                }
             }
 
             override fun onRepeatModeChanged(repeatMode: Int) {
@@ -590,19 +666,23 @@ fun PlayerScreen(
         }
     }
 
-    // Add the sibling queue once known, so notification/PiP next-prev works.
-    // Only near the start: a late answer must not restart the video mid-watch.
+    // Add the sibling queue once known, so notification/PiP next-prev and the
+    // "play next episode" end action work. This used to be skipped when the
+    // player was already past 2s (i.e. every resume), which left 下一集 and the
+    // notification buttons doing nothing. Keep the playback position and the
+    // play/pause state so attaching late does not restart the video.
     LaunchedEffect(exoPlayer, queueLoadedFor, queue, currentUri) {
         if (queueLoadedFor != currentUri.toString()) return@LaunchedEffect
         if (queue.size < 2 || exoPlayer.mediaItemCount > 1) return@LaunchedEffect
         val index = queue.indexOfFirst { it.uri == currentUri }
         if (index < 0) return@LaunchedEffect
-        if (exoPlayer.currentPosition > 2_000L) return@LaunchedEffect
         val items = queue.map { playbackMediaItem(it.uri, it.name) }
+        val resumeAt = exoPlayer.currentPosition
+        val wasPlaying = exoPlayer.playWhenReady
         runCatching {
-            exoPlayer.setMediaItems(items, index, exoPlayer.currentPosition)
+            exoPlayer.setMediaItems(items, index, resumeAt)
             exoPlayer.prepare()
-            exoPlayer.play()
+            exoPlayer.playWhenReady = wasPlaying
         }
     }
 
@@ -636,6 +716,8 @@ fun PlayerScreen(
     LaunchedEffect(exoPlayer) {
         while (true) {
             positionMs = exoPlayer.currentPosition
+            decoderName = com.subflow.app.data.PlaybackStatsHub.decoderName
+            droppedFrames = com.subflow.app.data.PlaybackStatsHub.droppedFrames
             durationMs = exoPlayer.duration.coerceAtLeast(0L)
             isPlaying = exoPlayer.isPlaying
             if (abStart >= 0 && abEnd > abStart && positionMs >= abEnd) {
@@ -686,18 +768,7 @@ fun PlayerScreen(
         audioCover = if (isAudioOnly) {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val retriever = MediaMetadataRetriever()
-                    try {
-                        retriever.setDataSource(context, currentUri)
-                        val bytes = retriever.embeddedPicture
-                        if (bytes != null) {
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                        } else {
-                            null
-                        }
-                    } finally {
-                        runCatching { retriever.release() }
-                    }
+                    com.subflow.app.data.AudioCoverCache.load(context, currentUri)?.asImageBitmap()
                 }.getOrNull()
             }
         } else {
@@ -751,6 +822,15 @@ fun PlayerScreen(
     }
 
     fun leavePlayer() {
+        // B48 "秒开": keep the current frame for the next open before the
+        // surface goes away.
+        runCatching {
+            val texture = findTextureView(playerViewHolder.value)
+            val bitmap = texture?.bitmap
+            if (bitmap != null) {
+                com.subflow.app.data.FrameCache.save(context, currentUri, bitmap)
+            }
+        }
         // Persist the resume point before the service releases the item.
         runCatching {
             val at = exoPlayer.currentPosition
@@ -1055,6 +1135,7 @@ fun PlayerScreen(
         immersive = immersive,
         onImmersiveChange = { immersive = it },
         onShare = { shareSubtitles() },
+        onPickSaved = { showSavedPicker = true },
     )
 
     val currentCue = remember(cues, lookupPosition) {
@@ -1110,6 +1191,18 @@ fun PlayerScreen(
                     scaleY = videoScale,
                 ),
         )
+
+        // B48 "秒开": the cached last frame covers the black gap until the
+        // first decoded frame arrives (videoSize is 0 before that).
+        val cached = cachedFrame
+        if (!isAudioOnly && cached != null && exoPlayer.videoSize.width == 0) {
+            Image(
+                bitmap = cached.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
         if (isAudioOnly) {
             Column(
@@ -1176,8 +1269,8 @@ fun PlayerScreen(
                         style = style.copy(
                             offsetX = nextX,
                             offsetY = nextY,
-                            scale = (style.scale * zoom).coerceIn(0.7f, 2f),
-                        )
+                            scale = style.scale * zoom,
+                        ).sanitized()
                     }
                 }
                 .padding(
@@ -1914,6 +2007,59 @@ fun PlayerScreen(
         )
     }
 
+    if (showSavedPicker) {
+        LaunchedEffect(Unit) {
+            savedProjects = withContext(Dispatchers.IO) {
+                SubtitleProjectStore.list(context)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showSavedPicker = false },
+            title = { Text("选择已保存字幕") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (savedProjects.isEmpty()) {
+                        Text(
+                            "还没有已保存的字幕项目。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    savedProjects.forEach { project ->
+                        TextButton(
+                            onClick = {
+                                cues = project.cues
+                                subtitleName = project.name
+                                showSavedPicker = false
+                                scope.launch {
+                                    snackbar.showSnackbar(
+                                        "已套用「" + project.name + "」的 " +
+                                            project.cues.size + " 条字幕",
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                project.name + " · " + project.cues.size + " 条",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSavedPicker = false }) { Text("关闭") }
+            },
+        )
+    }
+
     if (showBookmarks) {
         AlertDialog(
             onDismissRequest = { showBookmarks = false },
@@ -2025,7 +2171,39 @@ fun PlayerScreen(
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
-                        "解码器切换（硬解/软解）尚未接入。",
+                        "解码器：" + (decoderName ?: "等待首帧"),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "丢帧：" + droppedFrames + " 帧",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "解码方式：" + if (forceSoftware) "强制软解" else "自动（硬件优先）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable {
+                            forceSoftware = !forceSoftware
+                            decoderSettings.forceSoftware = forceSoftware
+                            showStats = false
+                            // Renderers are built once per playback service, so the
+                            // service has to restart before the new selector applies.
+                            runCatching {
+                                exoPlayer.stop()
+                                context.stopService(
+                                    android.content.Intent(
+                                        context,
+                                        com.subflow.app.service.PlaybackService::class.java,
+                                    ),
+                                )
+                            }
+                            scope.launch {
+                                snackbar.showSnackbar("已切换解码方式，重新打开视频后生效")
+                            }
+                        },
+                    )
+                    Text(
+                        "切换会重启播放服务，重新打开视频后生效；软解兼容性更好、更费电。",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -2526,6 +2704,17 @@ private fun PlayerQueuePanel(
     }
 }
 
+/** PlayerView nests the surface inside AspectRatioFrameLayout, so walk down. */
+private fun findTextureView(view: android.view.View?): android.view.TextureView? {
+    if (view is android.view.TextureView) return view
+    if (view is android.view.ViewGroup) {
+        for (index in 0 until view.childCount) {
+            findTextureView(view.getChildAt(index))?.let { return it }
+        }
+    }
+    return null
+}
+
 private fun trackLabel(format: Format, fallback: String): String {
     format.label?.takeIf { it.isNotBlank() }?.let { return it }
     val language = format.language?.lowercase()?.substringBefore('-')
@@ -2562,6 +2751,7 @@ private data class TrackUi(
     val immersive: Boolean,
     val onImmersiveChange: (Boolean) -> Unit,
     val onShare: () -> Unit,
+    val onPickSaved: () -> Unit,
 )
 
 /** One playlist entry with a title so the notification / lock screen can show it. */
@@ -2725,6 +2915,7 @@ private fun MoreBody(
         SettingRow("上一条字幕", enabled = hasSubtitles, onClick = onPrevCue)
         SettingRow("下一条字幕", enabled = hasSubtitles, onClick = onNextCue)
         SettingRow("分享字幕", enabled = hasSubtitles, onClick = tracks.onShare)
+        SettingRow("选择已保存字幕…", onClick = tracks.onPickSaved)
         SettingRow("字幕样式与偏移", onClick = onOpenStyle)
         SettingRow("翻译字幕", enabled = hasSubtitles, onClick = onTranslate)
         SettingRow("导出 SRT", enabled = hasSubtitles, onClick = onExport)

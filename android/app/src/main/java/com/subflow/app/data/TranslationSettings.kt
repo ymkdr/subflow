@@ -34,6 +34,14 @@ class TranslationSettings(context: Context) {
         get() = prefs.getBoolean(KEY_GENERATE_TRANSLATE, true)
         set(value) = prefs.edit().putBoolean(KEY_GENERATE_TRANSLATE, value).apply()
 
+    /**
+     * B56 "hybrid": offline by default (on-device models, no key), or the
+     * configured API model when quality matters more.
+     */
+    var engine: String
+        get() = prefs.getString(KEY_ENGINE, ENGINE_OFFLINE) ?: ENGINE_OFFLINE
+        set(value) = prefs.edit().putString(KEY_ENGINE, value).apply()
+
     /** Auto proper-noun extraction costs one extra model call; let the user opt out. */
     var autoGlossary: Boolean
         get() = prefs.getBoolean(KEY_AUTO_GLOSSARY, true)
@@ -68,13 +76,16 @@ class TranslationSettings(context: Context) {
         prefs.edit().remove(KEY_API_KEY).apply()
     }
 
-    private companion object {
+    companion object {
+        const val ENGINE_OFFLINE = "offline"
+        const val ENGINE_REMOTE = "remote"
         const val KEY_PRESET = "preset_id"
         const val KEY_BASE_URL = "base_url"
         const val KEY_MODEL = "model"
         const val KEY_SAVE_KEY = "save_key"
         const val KEY_AUTO_GLOSSARY = "auto_glossary"
         const val KEY_GENERATE_TRANSLATE = "generate_translate"
+        const val KEY_ENGINE = "engine"
         const val KEY_API_KEY = "api_key"
     }
 }

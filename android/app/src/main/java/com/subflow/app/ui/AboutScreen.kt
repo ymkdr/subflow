@@ -93,12 +93,54 @@ fun AboutScreen(onBack: () -> Unit) {
             )
             Spacer(Modifier.height(22.dp))
 
+            // B-release: one place to copy when reporting a problem; no crash SDK.
+            Section("诊断信息") {
+                val device = remember {
+                    android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
+                        " · Android " + android.os.Build.VERSION.RELEASE +
+                        " (API " + android.os.Build.VERSION.SDK_INT + ")"
+                }
+                val versionCode = remember {
+                    runCatching {
+                        context.packageManager.getPackageInfo(context.packageName, 0).let {
+                            @Suppress("DEPRECATION")
+                            it.versionCode.toString()
+                        }
+                    }.getOrDefault("?")
+                }
+                val freeSpace = remember {
+                    val stat = android.os.StatFs(context.filesDir.absolutePath)
+                    (stat.availableBlocksLong * stat.blockSizeLong) / (1024L * 1024L * 1024L)
+                }
+                Bullet("设备：" + device)
+                Bullet("版本：" + version.ifBlank { "?" } + " (" + versionCode + ")")
+                Bullet("可用存储：" + freeSpace + " GB")
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = {
+                        val text = "SubFlow " + version + " (" + versionCode + ")\n" + device
+                        val clipboard = context.getSystemService(
+                            android.content.ClipboardManager::class.java,
+                        )
+                        clipboard?.setPrimaryClip(
+                            android.content.ClipData.newPlainText("SubFlow 诊断", text),
+                        )
+                        android.widget.Toast
+                            .makeText(context, "诊断信息已复制", android.widget.Toast.LENGTH_SHORT)
+                            .show()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("复制诊断信息") }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
             Section("隐私说明") {
                 Bullet("视频、音频和识别全部在本机完成，不上传服务器。")
                 Bullet("翻译时只把字幕文本发给你在设置里选择的服务（例如 DeepSeek）；视频、音频不会上传。该服务有自己的隐私政策。")
                 Bullet("下载模型时会访问 hf-mirror 或 huggingface，只请求模型文件，不包含你的视频内容。")
                 Bullet("API Key 默认只在内存里；勾选“把 Key 保存在本机”后才写入本机存储（明文），可随时清空。")
-                Bullet("没有账号、广告、统计 SDK；不上传使用记录。")
+                Bullet("没有账号、广告、统计 SDK、崩溃上报；不上传使用记录。出问题请到「关于与诊断」复制诊断信息发给开发者。")
                 Bullet("权限用途：通知（进度）、悬浮窗（悬浮字幕）、录音（系统音频捕获）、前台服务（后台生成）、媒体读取（只读你选择的文件）。")
             }
 

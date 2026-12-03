@@ -159,9 +159,11 @@ fun TasksScreen(
 
             val shown = if (expanded) projects else projects.take(3)
             shown.forEach { project ->
+                val sourceAvailable = rememberProjectAvailable(project.uri)
                 TaskRow(
                     title = project.name.ifBlank { "视频" },
-                    subtitle = project.cues.size.toString() + " 条字幕",
+                    subtitle = project.cues.size.toString() + " 条字幕" +
+                        if (sourceAvailable) "" else " · 源不可访问",
                     action = "继续编辑",
                     onClick = { onOpenProject(project) },
                 )
@@ -179,6 +181,23 @@ fun TasksScreen(
 
         Spacer(Modifier.height(40.dp))
     }
+}
+
+/** B48: a project can outlive its video (moved, deleted, private album). */
+@Composable
+private fun rememberProjectAvailable(uri: String): Boolean {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val state = androidx.compose.runtime.produceState(initialValue = true, key1 = uri) {
+        val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openAssetFileDescriptor(android.net.Uri.parse(uri), "r")
+                    ?.use { }
+                true
+            }.getOrDefault(false)
+        }
+        value = ok
+    }
+    return state.value
 }
 
 @Composable

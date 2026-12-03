@@ -1,5 +1,8 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.subflow.app.ui.settings
 
+import com.subflow.app.data.AudioFxSettings
 import com.subflow.app.data.BackupManager
 import com.subflow.app.ui.components.appCard
 
@@ -97,6 +100,7 @@ import com.subflow.app.data.ModelSelection
 import com.subflow.app.data.PlayerStateStore
 import com.subflow.app.data.RecognitionSettings
 import com.subflow.app.data.TranslationClient
+import com.subflow.app.data.OfflineTranslator
 import com.subflow.app.data.TranslationPresets
 import com.subflow.app.data.TranslationRequest
 import com.subflow.app.data.TranslationSettings
@@ -545,6 +549,9 @@ fun TranslateSettingsScreen(
     var key by remember { mutableStateOf(settings.apiKey()) }
     var saveKey by remember { mutableStateOf(settings.saveKeyOnDevice) }
     var autoGlossary by remember { mutableStateOf(settings.autoGlossary) }
+    var engine by remember { mutableStateOf(settings.engine) }
+    var offlineBusy by remember { mutableStateOf(false) }
+    var offlineMessage by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var messageIsError by remember { mutableStateOf(false) }
@@ -552,6 +559,7 @@ fun TranslateSettingsScreen(
     val preset = TranslationPresets.byId(presetId)
 
     fun persist() {
+        settings.engine = engine
         settings.presetId = presetId
         settings.baseUrl = baseUrl
         settings.model = model
@@ -562,10 +570,74 @@ fun TranslateSettingsScreen(
 
     SettingsPage(title = "翻译", onBack = onBack) {
         Text(
-            "内置离线翻译在批次 5 提供：不填 Key 也能出中文，质量一般；这里配置的是大模型（质量更好）。",
+            "翻译默认走本机离线模型：不用 Key、不联网，质量一般；换成大模型质量更好，但字幕文本会发给服务商。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.height(14.dp))
+        Text("翻译引擎", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = engine == TranslationSettings.ENGINE_OFFLINE,
+                onClick = { engine = TranslationSettings.ENGINE_OFFLINE },
+                label = { Text("离线（默认）") },
+            )
+            FilterChip(
+                selected = engine == TranslationSettings.ENGINE_REMOTE,
+                onClick = { engine = TranslationSettings.ENGINE_REMOTE },
+                label = { Text("大模型") },
+            )
+        }
+        Text(
+            if (engine == TranslationSettings.ENGINE_OFFLINE) {
+                "离线：日/英/韩→中在本机翻译，不用 Key、不联网；质量一般，首次需要联网下载语言模型（约 30–60 MB）。"
+            } else {
+                "大模型：质量更好，需要填下面的服务商与 Key；字幕文本会发给服务商。"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            enabled = !offlineBusy,
+            onClick = {
+                offlineBusy = true
+                offlineMessage = null
+                scope.launch {
+                    val ok = OfflineTranslator.prepare("ja", "zh")
+                    if (!ok) {
+                        offlineBusy = false
+                        offlineMessage = "离线模型下载失败，请联网后重试"
+                        return@launch
+                    }
+                    val sample = OfflineTranslator.translate(
+                        texts = listOf("こんにちは、今日はいい天気ですね。"),
+                        source = "ja",
+                        target = "zh",
+                    ).translations.firstOrNull()
+                    offlineBusy = false
+                    offlineMessage = if (sample.isNullOrBlank()) {
+                        "离线模型已就绪（日→中），但试译失败"
+                    } else {
+                        "离线模型已就绪（日→中）：こんにちは… → " + sample
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (offlineBusy) "下载中…" else "下载 / 检查离线模型（日→中）") }
+        offlineMessage?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
         Spacer(Modifier.height(14.dp))
         Text("服务商", style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(8.dp))
@@ -760,7 +832,57 @@ fun LanguageSettingsScreen(
         }
         Spacer(Modifier.height(16.dp))
         InfoRow("模型管理", ModelSelection.sizeHint(language).removePrefix("模型 · "), onOpenModels)
-        InfoRow("实时字幕模型", "批次 4 提供入口")
+        // Live caption has its own streaming model; show whether it is on disk.
+        val liveSpec = remember(language) {
+            com.subflow.app.data.LiveModelSelection.specFor(language)
+        }
+        val liveContext = androidx.compose.ui.platform.LocalContext.current
+        val liveInstalled = remember(liveSpec) {
+            liveSpec != null && com.subflow.app.data.ModelManager.isInstalled(liveContext, liveSpec)
+        }
+        val liveName = liveSpec?.displayName.orEmpty()
+        var showLiveInfo by remember { mutableStateOf(false) }
+        InfoRow(
+            "实时字幕模型",
+            when {
+                liveSpec == null -> "当前语言不需要"
+                liveInstalled -> "已安装"
+                else -> "未安装 · " + liveName
+            },
+            onClick = { showLiveInfo = true },
+        )
+        if (showLiveInfo) {
+            AlertDialog(
+                onDismissRequest = { showLiveInfo = false },
+                title = { Text("实时字幕模型") },
+                text = {
+                    Text(
+                        when {
+                            liveSpec == null ->
+                                "当前识别语言不需要实时字幕模型。"
+                            liveInstalled ->
+                                "已安装：" + liveName + "。\n\n" +
+                                    "它用于「录制字幕」时的实时转写，和生成字幕用的离线模型是两套。"
+                            else ->
+                                "未安装：" + liveName + "。\n\n" +
+                                    "它会在「录制字幕」首次使用时按需下载；也可以到模型管理里提前下载。"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                },
+                confirmButton = {
+                    if (!liveInstalled && liveSpec != null) {
+                        TextButton(onClick = {
+                            showLiveInfo = false
+                            onOpenModels()
+                        }) { Text("去模型管理") }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showLiveInfo = false }) { Text("知道了") }
+                },
+            )
+        }
     }
 }
 
@@ -773,27 +895,8 @@ fun SubtitleSettingsScreen(
     onBack: () -> Unit,
     onOpenOverlay: () -> Unit,
 ) {
-    SettingsPage(title = "字幕与悬浮窗", onBack = onBack) {
-        InfoRow("悬浮字幕（其他 App 上层显示）", "进入", onOpenOverlay)
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "对时（±0.1 / ±0.5 秒、±1 分）在悬浮字幕页和通知栏里调，这里只是入口，不重复放控件。" +
-                "字幕字号、颜色、透明度、位置和 ±10 秒偏移目前在播放页齿轮里调整；批次 4 会收敛到播放器内并按视频记忆。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-// ---------------------------------------------------------------------------
-// 播放（批次 4 填充）
-// ---------------------------------------------------------------------------
-
-@Composable
-fun PlaybackSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val store = remember { PlayerStateStore(context) }
-    var backgroundPlayback by remember { mutableStateOf(store.backgroundPlayback) }
     var sidecarTree by remember { mutableStateOf(store.sidecarTreeUri) }
     val subtreePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
@@ -809,7 +912,48 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
             sidecarTree = uri.toString()
         }
     }
+    SettingsPage(title = "字幕与悬浮窗", onBack = onBack) {
+        InfoRow("外挂字幕文件夹", if (sidecarTree.isBlank()) "选择文件夹" else "已设置") {
+            subtreePicker.launch(null)
+        }
+        if (sidecarTree.isNotBlank()) {
+            InfoRow("清除外挂字幕文件夹", "清除") {
+                store.sidecarTreeUri = ""
+                sidecarTree = ""
+            }
+        }
+        Text(
+            "授权一个含 .srt/.ass/.vtt 的目录，播放同名视频时自动加载；只读，不会改动文件。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(16.dp))
+        InfoRow("悬浮字幕（其他 App 上层显示）", "进入", onOpenOverlay)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "对时（±0.1 / ±0.5 秒、±1 分）在悬浮字幕页和通知栏里调，这里只是入口，不重复放控件。" +
+                "字幕字号、颜色、透明度、位置和 ±10 秒偏移在播放页「更多 → 字幕样式与偏移」里调整，按视频记忆。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
 
+// ---------------------------------------------------------------------------
+// 播放（批次 4 填充）
+// ---------------------------------------------------------------------------
+
+@Composable
+fun PlaybackSettingsScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val store = remember { PlayerStateStore(context) }
+    var backgroundPlayback by remember { mutableStateOf(store.backgroundPlayback) }
+    val audioFx = remember { AudioFxSettings(context) }
+    val decoderSettings = remember { com.subflow.app.data.DecoderSettings(context) }
+    var forceSoftwareDecoder by remember { mutableStateOf(decoderSettings.forceSoftware) }
+    var preferredAudio by remember { mutableStateOf(audioFx.preferredAudioLanguage) }
+    var boostDb by remember { mutableStateOf(audioFx.boostDb) }
+    var audioDelay by remember { mutableStateOf(audioFx.delayMs) }
     SettingsPage(title = "播放", onBack = onBack) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -832,28 +976,94 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                 },
             )
         }
+        Spacer(Modifier.height(10.dp))
         Spacer(Modifier.height(18.dp))
+        Text("音频", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(8.dp))
         InfoRow(
-            "外挂字幕文件夹",
-            if (sidecarTree.isBlank()) "选择文件夹" else "已设置",
-            onClick = { subtreePicker.launch(null) },
+            "首选音轨",
+            when (preferredAudio) {
+                AudioFxSettings.LANG_ZH -> "中文"
+                AudioFxSettings.LANG_JA -> "日语"
+                AudioFxSettings.LANG_EN -> "英语"
+                else -> "自动（第一条）"
+            },
+            onClick = {
+                preferredAudio = when (preferredAudio) {
+                    AudioFxSettings.LANG_AUTO -> AudioFxSettings.LANG_ZH
+                    AudioFxSettings.LANG_ZH -> AudioFxSettings.LANG_JA
+                    AudioFxSettings.LANG_JA -> AudioFxSettings.LANG_EN
+                    else -> AudioFxSettings.LANG_AUTO
+                }
+                audioFx.preferredAudioLanguage = preferredAudio
+                runCatching {
+                    context.stopService(
+                        android.content.Intent(
+                            context,
+                            com.subflow.app.service.PlaybackService::class.java,
+                        ),
+                    )
+                }
+            },
         )
-        if (sidecarTree.isNotBlank()) {
-            InfoRow(
-                "清除外挂字幕文件夹",
-                "清除",
-                onClick = {
-                    store.sidecarTreeUri = ""
-                    sidecarTree = ""
-                },
-            )
-        }
+        InfoRow(
+            "音量增强",
+            if (boostDb == 0) "关" else "+" + boostDb + " dB",
+            onClick = {
+                boostDb = when (boostDb) {
+                    0 -> 6
+                    6 -> 10
+                    else -> 0
+                }
+                audioFx.boostDb = boostDb
+                runCatching {
+                    context.stopService(
+                        android.content.Intent(
+                            context,
+                            com.subflow.app.service.PlaybackService::class.java,
+                        ),
+                    )
+                }
+            },
+        )
+        InfoRow(
+            "音频延迟",
+            (if (audioDelay > 0) "+" else "") + audioDelay + " ms",
+            onClick = {
+                audioDelay = if (audioDelay >= 300) -300 else audioDelay + 100
+                audioFx.delayMs = audioDelay
+                runCatching {
+                    context.stopService(
+                        android.content.Intent(
+                            context,
+                            com.subflow.app.service.PlaybackService::class.java,
+                        ),
+                    )
+                }
+            },
+        )
         Text(
-            "授权一个含 .srt/.ass/.vtt 的目录，播放同名视频时自动加载；只读，不会改动文件。",
+            "音轨语言、音量增强、音频延迟都在下次打开视频时生效（会重建播放服务）。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(14.dp))
+        InfoRow(
+            "解码方式",
+            if (forceSoftwareDecoder) "强制软解（兼容优先）" else "自动（硬件优先）",
+            onClick = {
+                forceSoftwareDecoder = !forceSoftwareDecoder
+                decoderSettings.forceSoftware = forceSoftwareDecoder
+                runCatching {
+                    context.stopService(
+                        android.content.Intent(
+                            context,
+                            com.subflow.app.service.PlaybackService::class.java,
+                        ),
+                    )
+                }
+            },
+        )
         InfoRow("通知栏 / 锁屏", "播放 · 上一集 / 下一集")
         InfoRow("画中画小窗", "播放页顶栏")
         InfoRow("小窗菜单", "上一集 / 暂停 · 播放 / 下一集")
@@ -877,6 +1087,10 @@ fun StorageSettingsScreen(
     projectCount: Int,
     favoriteCount: Int,
     onOpenModels: () -> Unit,
+    onOpenSafManager: () -> Unit = {},
+    onOpenProjects: () -> Unit = {},
+    onOpenFavorites: () -> Unit = {},
+    onOpenHistory: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -898,9 +1112,10 @@ fun StorageSettingsScreen(
 
     SettingsPage(title = "存储与模型", onBack = onBack) {
         InfoRow("模型管理", "进入", onOpenModels)
-        InfoRow("字幕项目", projectCount.toString() + " 个")
-        InfoRow("收藏", favoriteCount.toString() + " 个 · 不参与自动清理")
-        InfoRow("历史记录", "上限 200 条")
+        InfoRow("文件夹管理（移动 / 重命名 / 新建）", "进入", onOpenSafManager)
+        InfoRow("字幕项目", projectCount.toString() + " 个", onClick = onOpenProjects)
+        InfoRow("收藏", favoriteCount.toString() + " 个 · 不参与自动清理", onClick = onOpenFavorites)
+        InfoRow("历史记录", "上限 200 条", onClick = onOpenHistory)
         InfoRow(
             "备份设置 / 历史",
             "导出 ZIP",
@@ -917,7 +1132,7 @@ fun StorageSettingsScreen(
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            "备份只含历史、播放列表、收藏和播放设置，不含视频与模型。恢复后会自动重启界面。",
+            "备份含历史、播放列表、收藏、播放设置和字幕项目，不含视频与模型。恢复后会自动重启界面。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

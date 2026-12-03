@@ -1,4 +1,4 @@
-# Phase 5 交接（2026-11-30）
+﻿# Phase 5 交接（2026-11-30）
 
 > 新对话做 Phase 5 先读这份，再读 08 / 11 / 14 / 22。Phase 4 已按 4/5 收口。
 >
@@ -32,7 +32,7 @@
 ## 3. 环境与设备（重要）
 
 - 源码：`D:\字幕生成`；Android 工程：`D:\字幕生成\android`；构建走 `C:\subflow` junction；
-- 设备：PKC110，序列号 `<device-serial>`；adb：`C:\Users\<user>\AppData\Local\Android\Sdk\platform-tools\adb.exe`；
+- 设备：PKC110，序列号 `<设备序列号>`；adb：`C:\Users\<用户名>\AppData\Local\Android\Sdk\platform-tools\adb.exe`；
 - 权限现状：悬浮窗 allow、RECORD_AUDIO granted；`READ_MEDIA_VIDEO/AUDIO` **未授权**（应用走选择器，按需申请）；
 - 已装模型：Paraformer 78 MB、SenseVoice 228 MB、中文流式 25 MB、多语流式 340 MB（总计约 654 MB）；
 - **adb shell 不能 `pm grant` / `appops set`**（uid 2000 无权限），要授权只能走 UI；

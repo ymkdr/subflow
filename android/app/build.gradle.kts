@@ -1,4 +1,17 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
+
+// Release signing lives outside the repo: keys/keystore.properties is never
+// committed, and without it the release build is simply unsigned.
+val keystorePropsFile = rootProject.projectDir.toPath().toRealPath()
+    .parent.resolve("keys/keystore.properties").toFile()
+val keystoreProps = Properties().apply {
+    // The keystore path contains CJK characters; Properties.load(InputStream)
+    // would decode it as ISO-8859-1 and break the path.
+    if (keystorePropsFile.isFile) {
+        keystorePropsFile.inputStream().reader(Charsets.UTF_8).use { load(it) }
+    }
+}
 
 plugins {
     id("com.android.application")
@@ -13,8 +26,8 @@ android {
         applicationId = "com.subflow.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.4.0-dev"
+        versionCode = 7
+        versionName = "0.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -23,6 +36,17 @@ android {
             // needs x86_64, so the debug build keeps both; the 8.6.10 native
             // libs are large enough that carrying x86_64 in release costs ~37 MB.
             abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    signingConfigs {
+        if (keystorePropsFile.isFile) {
+            create("release") {
+                storeFile = file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
         }
     }
 
@@ -35,6 +59,7 @@ android {
         }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -89,6 +114,10 @@ dependencies {
     implementation("com.bihe0832.android:lib-sherpa-onnx:8.6.10")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    // B56: on-device translation (ML Kit). Models (~30-60 MB per language)
+    // download on demand; nothing is sent to a server when this engine is on.
+    implementation("com.google.mlkit:translate:17.0.3")
 
     // SF-B58: custom backdrop (static images + animated GIF/WebP), Coil 2.
     implementation("io.coil-kt:coil-compose:2.6.0")

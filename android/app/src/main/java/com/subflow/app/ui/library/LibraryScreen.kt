@@ -89,8 +89,18 @@ fun LibraryScreen(
     onDeletePlaylist: (String) -> Unit,
     onRemoveFavorite: (String, String) -> Unit,
     onClearHistory: () -> Unit,
+    initialSection: String = "projects",
 ) {
-    var section by remember { mutableStateOf(LibrarySection.PROJECTS) }
+    var section by remember(initialSection) {
+        mutableStateOf(
+            when (initialSection) {
+                "playlists" -> LibrarySection.PLAYLISTS
+                "favorites" -> LibrarySection.FAVORITES
+                "history" -> LibrarySection.HISTORY
+                else -> LibrarySection.PROJECTS
+            },
+        )
+    }
     var managingFavorites by remember { mutableStateOf(false) }
     var chosenFavorites by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmClearHistory by remember { mutableStateOf(false) }

@@ -1,4 +1,4 @@
-# Phase 4 交接（2026-11-30）
+﻿# Phase 4 交接（2026-11-30）
 
 > 新对话先读这份，再读 11/14/22。Phase 3 已关闭，下一步 Phase 4。
 
@@ -80,13 +80,13 @@ cd C:\subflow
 .\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 # APK: C:\subflow\app\build\outputs\apk\debug\app-debug.apk
 # dist: D:\字幕生成\dist\当前版本\SubFlow-0.4.0-dev-latest.apk
-# adb: C:\Users\<user>\AppData\Local\Android\Sdk\platform-tools\adb.exe
+# adb: C:\Users\<用户名>\AppData\Local\Android\Sdk\platform-tools\adb.exe
 ```
 
 - `C:\subflow` 是指向 `D:\字幕生成\android` 的 junction，不要往 C: 写数据；
-- 设备 PKC110，序列号 `<device-serial>`；
+- 设备 PKC110，序列号 `<设备序列号>`；
 - 模型：`D:\字幕生成\.tmp-models\sensevoice`；Silero：`.tmp-spike\silero_vad.onnx`；
-- Python：`C:\Users\<user>\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe`。
+- Python：`C:\Users\<用户名>\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe`。
 
 ## 6. 约束
 

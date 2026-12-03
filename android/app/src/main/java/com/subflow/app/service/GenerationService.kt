@@ -32,7 +32,9 @@ import com.subflow.app.data.ModelSelection
 import com.subflow.app.data.RecognitionSettings
 import com.subflow.app.data.SavedSubtitleProject
 import com.subflow.app.data.SubtitleProjectStore
+import com.subflow.app.data.OfflineTranslator
 import com.subflow.app.data.TranslationClient
+import com.subflow.app.data.TranslationResult
 import com.subflow.app.data.TranslationMerger
 import com.subflow.app.data.TranslationRequest
 import com.subflow.app.data.TranslationSettings
@@ -227,32 +229,65 @@ class GenerationService : Service() {
 
             val translation = TranslationSettings(applicationContext)
             val preset = translation.preset()
-            val canTranslate = !skipTranslation && language != com.subflow.app.data.AsrLanguage.ZH &&
-                translation.effectiveBaseUrl().isNotBlank() &&
+            val sourceTag = when (language) {
+                com.subflow.app.data.AsrLanguage.JA -> "ja"
+                com.subflow.app.data.AsrLanguage.EN -> "en"
+                else -> "ja"
+            }
+            val remoteReady = translation.effectiveBaseUrl().isNotBlank() &&
                 translation.effectiveModel().isNotBlank() &&
                 (!preset.requiresKey || translation.apiKey().isNotBlank())
+            // B56 "hybrid": offline by default; fall back to the API model when
+            // the pair has no offline model or the user explicitly chose remote.
+            val offlineFirst = translation.engine == TranslationSettings.ENGINE_OFFLINE &&
+                OfflineTranslator.isSupported(sourceTag)
+            var usedOffline = false
+            val canTranslate = !skipTranslation && language != com.subflow.app.data.AsrLanguage.ZH &&
+                (offlineFirst || remoteReady)
             var note: String? = null
             if (canTranslate) {
                 publish("翻译为中文…", 0.85f)
                 val translateStarted = System.currentTimeMillis()
-                val translated = TranslationClient().translate(
-                    texts = cues.map { it.text },
-                    request = TranslationRequest(
-                        baseUrl = translation.effectiveBaseUrl(),
-                        model = translation.effectiveModel(),
-                        apiKey = translation.apiKey(),
-                        glossary = GlossaryStore(applicationContext).terms(),
-                        autoGlossary = translation.autoGlossary,
-                    ),
-                ) { done, total ->
-                    publish("翻译为中文…", 0.85f + 0.15f * done / total.coerceAtLeast(1))
+                var translated: TranslationResult? = null
+                if (offlineFirst) {
+                    translated = OfflineTranslator.translate(
+                        texts = cues.map { it.text },
+                        source = sourceTag,
+                    ) { done, total ->
+                        publish("离线翻译…", 0.85f + 0.15f * done / total.coerceAtLeast(1))
+                    }
+                    usedOffline = true
+                    if (translated.failedBatches > 0) {
+                        // Model missing or refused: fall back instead of losing the translation.
+                        translated = null
+                        usedOffline = false
+                        note = "离线翻译不可用（模型未下载或语言不支持），已改用在线模型。" +
+                            if (!remoteReady) "在线模型也没配置，字幕保留原文。" else ""
+                    }
+                }
+                if (translated == null && remoteReady) {
+                    translated = TranslationClient().translate(
+                        texts = cues.map { it.text },
+                        request = TranslationRequest(
+                            baseUrl = translation.effectiveBaseUrl(),
+                            model = translation.effectiveModel(),
+                            apiKey = translation.apiKey(),
+                            glossary = GlossaryStore(applicationContext).terms(),
+                            autoGlossary = translation.autoGlossary,
+                        ),
+                    ) { done, total ->
+                        publish("翻译为中文…", 0.85f + 0.15f * done / total.coerceAtLeast(1))
+                    }
                 }
                 Log.i(TAG, "stage=translate ms=" + (System.currentTimeMillis() - translateStarted) +
-                    " cues=" + cues.size + " failed=" + translated.failedBatches)
-                if (translated.failedBatches > 0) {
-                    note = "有 " + translated.failedBatches + " 批翻译失败，这些字幕保留原文。"
+                    " cues=" + cues.size + " offline=" + usedOffline +
+                    " failed=" + (translated?.failedBatches ?: -1))
+                if (translated != null) {
+                    if (translated.failedBatches > 0) {
+                        note = "有 " + translated.failedBatches + " 批翻译失败，这些字幕保留原文。"
+                    }
+                    cues = TranslationMerger.merge(cues, translated)
                 }
-                cues = TranslationMerger.merge(cues, translated)
             }
 
             // SF-401 capture results are kept as "capture" subtitle projects so
