@@ -8,7 +8,14 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import com.subflow.app.data.AudioFxSettings
+import com.subflow.app.data.DecoderSettings
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import com.subflow.app.data.PlaybackStatsHub
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -38,7 +45,13 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         val exoPlayer = ExoPlayer.Builder(
             this,
-            DefaultRenderersFactory(this).setEnableDecoderFallback(true),
+            SubflowRenderersFactory(
+                this,
+                AudioFxSettings(this).boostDb,
+                AudioFxSettings(this).delayMs,
+            )
+                .setEnableDecoderFallback(true)
+                .setMediaCodecSelector(decoderSelector()),
         )
             // Audio focus + "headphones unplugged" are handled by the player and
             // therefore also apply when no activity is alive.
@@ -52,6 +65,29 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .setHandleAudioBecomingNoisy(true)
             .build()
+        PlaybackStatsHub.reset()
+        exoPlayer.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializationDurationMs: Long,
+            ) {
+                PlaybackStatsHub.onDecoder(decoderName)
+            }
+
+            override fun onDroppedVideoFrames(
+                eventTime: AnalyticsListener.EventTime,
+                droppedFrames: Int,
+                elapsedMs: Long,
+            ) {
+                PlaybackStatsHub.onDropped(droppedFrames)
+            }
+        })
+        exoPlayer.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                PlaybackStatsHub.reset()
+            }
+        })
         player = exoPlayer
 
         val openApp = PendingIntent.getActivity(
@@ -72,6 +108,22 @@ class PlaybackService : MediaSessionService() {
                 .setNotificationId(NOTIFICATION_ID)
                 .build(),
         )
+    }
+
+    /**
+     * B36: honour the 硬解/软解 choice by reordering the decoder list. Forcing
+     * software only applies when the device actually has a software decoder for
+     * that mime type; otherwise the default order is kept so playback still works.
+     */
+    private fun decoderSelector(): MediaCodecSelector = MediaCodecSelector { mimeType, secure, tunneling ->
+        val all = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling)
+        if (DecoderSettings(this).forceSoftware) {
+            val software = all.filter { it.softwareOnly }
+            if (software.isNotEmpty()) software else all
+        } else {
+            val hardware = all.filterNot { it.softwareOnly }
+            if (hardware.isNotEmpty()) hardware + all.filter { it.softwareOnly } else all
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession

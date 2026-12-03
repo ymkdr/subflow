@@ -48,6 +48,7 @@ import com.subflow.app.data.PlayerStateStore
 import com.subflow.app.data.library.LibraryData
 import com.subflow.app.data.library.LibraryStore
 import com.subflow.app.ui.files.FileBrowserScreen
+import com.subflow.app.ui.files.SafManagerScreen
 import com.subflow.app.ui.library.LibraryScreen
 import com.subflow.app.ui.nav.AppTab
 import com.subflow.app.ui.nav.SubFlowBottomBar
@@ -69,6 +70,7 @@ import com.subflow.app.data.SubtitleCue
 import com.subflow.app.data.SavedSubtitleProject
 import com.subflow.app.data.SubtitleProjectStore
 import com.subflow.app.data.SubtitleRepository
+import com.subflow.app.data.TranslationSettings
 import com.subflow.app.data.VadMode
 
 private fun Context.findActivity(): Activity? {
@@ -98,6 +100,7 @@ private sealed interface AppScreen {
     data object SubtitleSettings : AppScreen
     data object Playback : AppScreen
     data object Storage : AppScreen
+    data object SafManager : AppScreen
     data object Library : AppScreen
     data object Tasks : AppScreen
     data object FileBrowser : AppScreen
@@ -122,12 +125,15 @@ fun SubFlowApp() {
     val recognition = remember { com.subflow.app.data.RecognitionSettings(context) }
     val translationSettings = remember { com.subflow.app.data.TranslationSettings(context) }
     var language by remember { mutableStateOf(recognition.language) }
+    var librarySection by remember { mutableStateOf("projects") }
     var strongBackgroundAudio by remember {
         mutableStateOf(recognition.vadMode == VadMode.STRONG_BGM)
     }
     val translationSummary = run {
         val preset = translationSettings.preset()
-        if (translationSettings.apiKey().isBlank() && preset.requiresKey) {
+        if (translationSettings.engine == TranslationSettings.ENGINE_OFFLINE) {
+            "翻译：离线（本机）"
+        } else if (translationSettings.apiKey().isBlank() && preset.requiresKey) {
             "翻译：未配置（点右上角齿轮）"
         } else {
             "翻译：" + preset.displayName + " · " + translationSettings.effectiveModel()
@@ -338,6 +344,7 @@ fun SubFlowApp() {
             screen is AppScreen.SubtitleSettings ||
             screen is AppScreen.Playback ||
             screen is AppScreen.Storage ||
+            screen is AppScreen.SafManager ||
             screen is AppScreen.Overlay ||
             screen is AppScreen.Capture ||
             screen is AppScreen.Models ||
@@ -357,6 +364,7 @@ fun SubFlowApp() {
             is AppScreen.Playback,
             is AppScreen.Storage,
             -> go(AppScreen.SettingsHome, forward = false)
+            is AppScreen.SafManager -> go(AppScreen.Storage, forward = false)
             is AppScreen.Generate -> {
                 // Leaving the progress screen should not cancel the foreground job;
                 // it keeps running and can be reopened from the notification.
@@ -691,8 +699,25 @@ fun SubFlowApp() {
                 settingsBackTo = AppScreen.Storage
                 go(AppScreen.Models)
             },
+            onOpenSafManager = { go(AppScreen.SafManager) },
+            onOpenProjects = {
+                librarySection = "projects"
+                go(AppScreen.Library)
+            },
+            onOpenFavorites = {
+                librarySection = "favorites"
+                go(AppScreen.Library)
+            },
+            onOpenHistory = {
+                librarySection = "history"
+                go(AppScreen.Library)
+            },
+        )
+        AppScreen.SafManager -> SafManagerScreen(
+            onBack = { go(AppScreen.Storage, forward = false) },
         )
         AppScreen.Library -> LibraryScreen(
+            initialSection = librarySection,
             projects = recentProjects,
             library = libraryData,
             mediaName = { uri -> mediaNames[uri].orEmpty() },

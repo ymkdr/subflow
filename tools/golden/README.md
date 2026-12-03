@@ -1,4 +1,4 @@
-# 黄金语料回归（SF-305）
+﻿# 黄金语料回归（SF-305）
 
 固定 10 条 JSUT 日语朗读，带人工转写，用来防止 ASR 改动退步。
 
@@ -9,7 +9,7 @@
 ## 运行
 
 ```powershell
-$py = 'C:\Users\<user>\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe'
+$py = 'C:\Users\<用户名>\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe'
 & $py tools\golden\run_jsut10.py --parquet 'D:\字幕生成\.tmp-eval\jsut-00000.parquet'
 ```
 

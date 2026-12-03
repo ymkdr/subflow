@@ -19,7 +19,25 @@ data class SubtitleStyle(
     val offsetY: Float = 0f,
     /** Pinch zoom of the subtitle box, 0.7..2.0. */
     val scale: Float = 1f,
-)
+) {
+    /**
+     * Keeps a saved style inside the range that is still visible. The bottom
+     * anchor already sits 190dp above the edge, so dragging further down used
+     * to push the subtitle off-screen and persist that — invisible forever.
+     */
+    fun sanitized(): SubtitleStyle {
+        val minY = if (position == SubtitlePosition.TOP) -0.10f else -0.28f
+        val maxY = if (position == SubtitlePosition.TOP) 0.28f else 0.18f
+        return copy(
+            textAlpha = textAlpha.coerceIn(0.2f, 1f),
+            backgroundAlpha = backgroundAlpha.coerceIn(0f, 0.9f),
+            fontSizeSp = fontSizeSp.coerceIn(14f, 36f),
+            offsetX = offsetX.coerceIn(-0.35f, 0.35f),
+            offsetY = offsetY.coerceIn(minY, maxY),
+            scale = scale.coerceIn(0.7f, 2f),
+        )
+    }
+}
 
 class PlayerPreferences(context: Context) {
 
@@ -48,7 +66,7 @@ class PlayerPreferences(context: Context) {
             offsetX = preferences.getFloat(p + "offset_x", base.offsetX),
             offsetY = preferences.getFloat(p + "offset_y", base.offsetY),
             scale = preferences.getFloat(p + "scale", base.scale),
-        )
+        ).sanitized()
     }
 
     private fun loadGlobal(): SubtitleStyle {
@@ -66,7 +84,7 @@ class PlayerPreferences(context: Context) {
             offsetX = preferences.getFloat("subtitle_offset_x", 0f),
             offsetY = preferences.getFloat("subtitle_offset_y", 0f),
             scale = preferences.getFloat("subtitle_scale", 1f),
-        )
+        ).sanitized()
     }
 
     fun save(style: SubtitleStyle, uri: String? = null) {

@@ -34,3 +34,7 @@ docs/evidence/eval/
 # scratch screenshots / UI dumps from device debugging
 .tmp-*
 docs/evidence/
+
+# Build outputs & release artifacts (APKs, packages, signing material)
+dist/
+keys/

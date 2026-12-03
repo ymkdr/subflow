@@ -1,16 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Player + subtitle flow: a play triangle over two caption bars.
+     Everything sits inside the adaptive-icon safe zone (18..90), with extra
+     air under the lower bar so the mark does not look like it is falling out. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#8AB4FF"
-        android:pathData="M28,36h52v10h-52z" />
+
+    <!-- play triangle, optical centre around y = 43 -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M28,54h38v10h-38z" />
+        android:pathData="M40,29 L40,57 L64,43 Z" />
+
+    <!-- caption line 1 (accent) -->
     <path
-        android:fillColor="#8AB4FF"
-        android:pathData="M28,72h24v8h-24z" />
+        android:pathData="M30,68 L74,68"
+        android:strokeColor="#8AB4FF"
+        android:strokeWidth="6"
+        android:strokeLineCap="round" />
+
+    <!-- caption line 2 (shorter, dimmer) -->
+    <path
+        android:pathData="M30,79 L59,79"
+        android:strokeColor="#FFFFFF"
+        android:strokeAlpha="0.7"
+        android:strokeWidth="6"
+        android:strokeLineCap="round" />
 </vector>
