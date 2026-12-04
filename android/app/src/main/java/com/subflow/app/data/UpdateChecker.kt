@@ -24,28 +24,57 @@ data class UpdateInfo(
  */
 object UpdateChecker {
 
-    // Point this at wherever version.json is published (raw GitHub works).
-    private const val MANIFEST_URL =
-        "https://raw.githubusercontent.com/ymkdr/subflow/main/version.json"
+    /**
+     * Mirrors of the same version.json, tried in order.
+     *
+     * GitHub Pages updates within a minute of a push and is usually reachable
+     * from mainland China; jsDelivr caches branch URLs for hours but is a
+     * useful fallback; raw.githubusercontent.com is often blocked there.
+     */
+    private val MANIFEST_URLS = listOf(
+        "https://ymkdr.github.io/subflow/version.json",
+        "https://cdn.jsdelivr.net/gh/ymkdr/subflow@main/version.json",
+        "https://raw.githubusercontent.com/ymkdr/subflow/main/version.json",
+    )
 
     suspend fun check(context: Context): UpdateInfo? = withContext(Dispatchers.IO) {
         runCatching {
-            val connection = (URL(MANIFEST_URL).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 6_000
-                readTimeout = 6_000
-                setRequestProperty("User-Agent", "SubFlow")
-            }
-            val text = try {
-                connection.inputStream.bufferedReader().use { it.readText() }
-            } finally {
-                connection.disconnect()
-            }
+            val text = fetchFirst() ?: return@runCatching null
             @Suppress("DEPRECATION")
             val current = context.packageManager
                 .getPackageInfo(context.packageName, 0)
                 .versionCode
-            parseManifest(text, current)
+            val info = parseManifest(text, current)
+            android.util.Log.i(
+                "SubFlowUpdate",
+                "manifest ok current=" + current + " update=" + (info != null),
+            )
+            info
+        }.onFailure { error ->
+            android.util.Log.w("SubFlowUpdate", "check failed: " + error.message)
         }.getOrNull()
+    }
+
+    private fun fetchFirst(): String? {
+        for (url in MANIFEST_URLS) {
+            val body = runCatching {
+                val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5_000
+                    readTimeout = 5_000
+                    setRequestProperty("User-Agent", "SubFlow")
+                }
+                try {
+                    connection.inputStream.bufferedReader().use { it.readText() }
+                } finally {
+                    connection.disconnect()
+                }
+            }.getOrNull()
+            if (!body.isNullOrBlank()) {
+                android.util.Log.i("SubFlowUpdate", "manifest from " + url)
+                return body
+            }
+        }
+        return null
     }
 
     /** Pure parsing so the comparison can be unit tested without networking. */
