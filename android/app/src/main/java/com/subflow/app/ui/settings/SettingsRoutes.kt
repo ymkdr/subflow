@@ -100,7 +100,7 @@ import com.subflow.app.data.ModelSelection
 import com.subflow.app.data.PlayerStateStore
 import com.subflow.app.data.RecognitionSettings
 import com.subflow.app.data.TranslationClient
-import com.subflow.app.data.OfflineTranslator
+import com.subflow.app.data.OpusMt
 import com.subflow.app.data.TranslationPresets
 import com.subflow.app.data.TranslationRequest
 import com.subflow.app.data.TranslationSettings
@@ -551,6 +551,7 @@ fun TranslateSettingsScreen(
     var autoGlossary by remember { mutableStateOf(settings.autoGlossary) }
     var engine by remember { mutableStateOf(settings.engine) }
     var offlineBusy by remember { mutableStateOf(false) }
+    var offlineTick by remember { mutableStateOf(0) }
     var offlineMessage by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -596,7 +597,8 @@ fun TranslateSettingsScreen(
         }
         Text(
             if (engine == TranslationSettings.ENGINE_OFFLINE) {
-                "离线：日/英/韩→中在本机翻译，不用 Key、不联网；质量一般，首次需要联网下载语言模型（约 30–60 MB）。"
+                "离线：本机运行 OPUS-MT 模型，不用 Key、不联网。日语经英语转成中文，" +
+                    "首次需要下载模型（日→中约 215 MB，英→中约 110 MB），从 hf-mirror 下载。"
             } else {
                 "大模型：质量更好，需要填下面的服务商与 Key；字幕文本会发给服务商。"
             },
@@ -604,33 +606,54 @@ fun TranslateSettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(8.dp))
+        val offlineReady = remember(offlineTick) { OpusMt.isReady(context, "ja") }
         OutlinedButton(
             enabled = !offlineBusy,
             onClick = {
                 offlineBusy = true
                 offlineMessage = null
                 scope.launch {
-                    val ok = OfflineTranslator.prepare("ja", "zh")
-                    if (!ok) {
-                        offlineBusy = false
-                        offlineMessage = "离线模型下载失败，请联网后重试"
+                    val pairs = OpusMt.pairsFor("ja") ?: emptyList()
+                    val result = withContext(Dispatchers.IO) {
+                        OpusMt.download(
+                            context = context,
+                            pairs = pairs,
+                            onProgress = { progress ->
+                                offlineMessage = "下载中 " + (progress * 100).toInt() + "%"
+                            },
+                        )
+                    }
+                    offlineBusy = false
+                    result.onFailure { error ->
+                        offlineMessage = "下载失败：" + (error.message ?: "网络错误")
                         return@launch
                     }
-                    val sample = OfflineTranslator.translate(
-                        texts = listOf("こんにちは、今日はいい天気ですね。"),
-                        source = "ja",
-                        target = "zh",
-                    ).translations.firstOrNull()
-                    offlineBusy = false
-                    offlineMessage = if (sample.isNullOrBlank()) {
-                        "离线模型已就绪（日→中），但试译失败"
-                    } else {
-                        "离线模型已就绪（日→中）：こんにちは… → " + sample
+                    val sample = withContext(Dispatchers.IO) {
+                        runCatching {
+                            OpusMt.translate(
+                                context = context,
+                                texts = listOf("こんにちは、今日はいい天気ですね。"),
+                                source = "ja",
+                            )?.firstOrNull()
+                        }.getOrNull()
+                    }
+                    offlineTick++
+                    offlineMessage = when {
+                        sample.isNullOrBlank() -> "模型已下载，但试译失败"
+                        else -> "离线模型已就绪（日→中）：こんにちは… → " + sample
                     }
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (offlineBusy) "下载中…" else "下载 / 检查离线模型（日→中）") }
+        ) {
+            Text(
+                when {
+                    offlineBusy -> "下载中…"
+                    offlineReady -> "检查 / 重新下载离线模型（日→中）"
+                    else -> "下载离线模型（日→中，约 215 MB）"
+                },
+            )
+        }
         offlineMessage?.let {
             Text(
                 it,

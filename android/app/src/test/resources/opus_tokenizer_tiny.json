@@ -1,0 +1,86 @@
+{
+ "version": "1.0",
+ "added_tokens": [
+  {
+   "id": 0,
+   "content": "</s>",
+   "special": true
+  },
+  {
+   "id": 1,
+   "content": "<unk>",
+   "special": true
+  },
+  {
+   "id": 13,
+   "content": "<pad>",
+   "special": true
+  }
+ ],
+ "normalizer": null,
+ "pre_tokenizer": null,
+ "post_processor": null,
+ "decoder": null,
+ "model": {
+  "type": "Unigram",
+  "vocab": [
+   [
+    "</s>",
+    0
+   ],
+   [
+    "<unk>",
+    0
+   ],
+   [
+    "▁こんにちは",
+    -6
+   ],
+   [
+    "こんにちは",
+    -7
+   ],
+   [
+    "、",
+    -2
+   ],
+   [
+    "。",
+    -2
+   ],
+   [
+    "▁今日",
+    -4
+   ],
+   [
+    "今日",
+    -4.2
+   ],
+   [
+    "は",
+    -1.2
+   ],
+   [
+    "いい",
+    -3
+   ],
+   [
+    "天気",
+    -3.1
+   ],
+   [
+    "です",
+    -2.4
+   ],
+   [
+    "ね",
+    -1.6
+   ],
+   [
+    " ",
+    -3.5
+   ]
+  ],
+  "unk_id": 1
+ }
+}

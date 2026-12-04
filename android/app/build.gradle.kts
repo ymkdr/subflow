@@ -73,6 +73,14 @@ android {
         compose = true
     }
 
+    testOptions {
+        unitTests.all {
+            // Lets the tokenizer test run against a real tokenizer.json:
+            //   gradlew testDebugUnitTest -Dopus.tokenizer=C:\path\tokenizer.json
+            it.systemProperty("opus.tokenizer", System.getProperty("opus.tokenizer") ?: "")
+        }
+    }
+
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
@@ -111,13 +119,20 @@ dependencies {
 
     // Prebuilt sherpa-onnx runtime (Apache-2.0) with arm64-v8a / x86_64 libs.
     // 8.6.10: native libs are 16 KB page aligned (required since Android 15).
-    implementation("com.bihe0832.android:lib-sherpa-onnx:8.6.10")
+    // sherpa-onnx pulls a private ONNX Runtime build that hides the C API symbols
+    // the Java binding needs, so the app ships onnxruntime-android instead and
+    // lets sherpa's JNI link against that copy.
+    implementation("com.bihe0832.android:lib-sherpa-onnx:8.6.10") {
+        exclude(group = "com.bihe0832.android", module = "lib-onnx")
+    }
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     // B56: on-device translation (ML Kit). Models (~30-60 MB per language)
     // download on demand; nothing is sent to a server when this engine is on.
-    implementation("com.google.mlkit:translate:17.0.3")
+    // Must match the ONNX Runtime that sherpa-onnx was built against: its JNI
+    // imports OrtGetApiBase@VERS_1.24.3, and a mismatch fails at load time.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")
 
     // SF-B58: custom backdrop (static images + animated GIF/WebP), Coil 2.
     implementation("io.coil-kt:coil-compose:2.6.0")

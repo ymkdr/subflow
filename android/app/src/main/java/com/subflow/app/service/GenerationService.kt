@@ -32,9 +32,8 @@ import com.subflow.app.data.ModelSelection
 import com.subflow.app.data.RecognitionSettings
 import com.subflow.app.data.SavedSubtitleProject
 import com.subflow.app.data.SubtitleProjectStore
-import com.subflow.app.data.OfflineTranslator
-import com.subflow.app.data.TranslationClient
 import com.subflow.app.data.TranslationResult
+import com.subflow.app.data.TranslationClient
 import com.subflow.app.data.TranslationMerger
 import com.subflow.app.data.TranslationRequest
 import com.subflow.app.data.TranslationSettings
@@ -240,7 +239,8 @@ class GenerationService : Service() {
             // B56 "hybrid": offline by default; fall back to the API model when
             // the pair has no offline model or the user explicitly chose remote.
             val offlineFirst = translation.engine == TranslationSettings.ENGINE_OFFLINE &&
-                OfflineTranslator.isSupported(sourceTag)
+                com.subflow.app.data.OpusMt.pairsFor(sourceTag) != null &&
+                com.subflow.app.data.OpusMt.isReady(applicationContext, sourceTag)
             var usedOffline = false
             val canTranslate = !skipTranslation && language != com.subflow.app.data.AsrLanguage.ZH &&
                 (offlineFirst || remoteReady)
@@ -250,19 +250,23 @@ class GenerationService : Service() {
                 val translateStarted = System.currentTimeMillis()
                 var translated: TranslationResult? = null
                 if (offlineFirst) {
-                    translated = OfflineTranslator.translate(
-                        texts = cues.map { it.text },
-                        source = sourceTag,
-                    ) { done, total ->
-                        publish("离线翻译…", 0.85f + 0.15f * done / total.coerceAtLeast(1))
-                    }
-                    usedOffline = true
-                    if (translated.failedBatches > 0) {
-                        // Model missing or refused: fall back instead of losing the translation.
-                        translated = null
-                        usedOffline = false
-                        note = "离线翻译不可用（模型未下载或语言不支持），已改用在线模型。" +
-                            if (!remoteReady) "在线模型也没配置，字幕保留原文。" else ""
+                    val outputs = runCatching {
+                        com.subflow.app.data.OpusMt.translate(
+                            context = applicationContext,
+                            texts = cues.map { it.text },
+                            source = sourceTag,
+                        ) { _, _ -> publish("离线翻译…", 0.9f) }
+                    }.getOrNull()
+                    if (outputs != null) {
+                        translated = TranslationResult(
+                            translations = outputs,
+                            failedBatches = 0,
+                            totalTokens = 0,
+                        )
+                        usedOffline = true
+                    } else {
+                        note = "离线翻译失败（模型文件缺失或运行出错），已改用在线模型。" +
+                            if (!remoteReady) "在线模型也没配置，字幕保留原文；可在设置里切换翻译方式。" else ""
                     }
                 }
                 if (translated == null && remoteReady) {
