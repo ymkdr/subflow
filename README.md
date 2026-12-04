@@ -44,7 +44,7 @@ Android 应用，APK 约 79 MB，需要 Android 8.0 及以上。
 
 ## 更新
 
-应用启动时会检查 GitHub 上的 `version.json`，有新版本会提示下载。也可以在 Releases 页面手动下载覆盖安装。
+应用启动时读取 `version.json`（GitHub Pages，国内可访问），有新版本会提示下载。也可以在 Releases 页面手动下载覆盖安装。
 
 ## 隐私
 
