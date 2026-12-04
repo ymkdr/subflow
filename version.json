@@ -1,6 +1,6 @@
 {
-  "versionName": "0.4.2",
-  "versionCode": 9,
-  "url": "https://github.com/ymkdr/subflow/releases/download/v0.4.2/SubFlow-0.4.2.apk",
-  "notes": "检查更新改用可访问的镜像地址；离线翻译不再依赖 Google；新增删除字幕项目。"
+  "versionName": "0.4.4",
+  "versionCode": 11,
+  "url": "https://github.com/ymkdr/subflow/releases/download/v0.4.3/SubFlow-0.4.3.apk",
+  "notes": "仅用于验证「以后再说」只提示一次。"
 }
