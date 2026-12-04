@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.FolderOpen
@@ -78,6 +79,7 @@ fun LibraryScreen(
     mediaName: (String) -> String,
     onBrowseFiles: () -> Unit,
     onOpenProject: (SavedSubtitleProject) -> Unit,
+    onDeleteProject: (SavedSubtitleProject) -> Unit = {},
     onOpenVideo: (LibraryVideo) -> Unit,
     onCreatePlaylist: (String) -> Unit,
     onPlayUri: (String, String) -> Unit,
@@ -91,6 +93,7 @@ fun LibraryScreen(
     onClearHistory: () -> Unit,
     initialSection: String = "projects",
 ) {
+    var pendingDelete by remember { mutableStateOf<SavedSubtitleProject?>(null) }
     var section by remember(initialSection) {
         mutableStateOf(
             when (initialSection) {
@@ -179,6 +182,7 @@ fun LibraryScreen(
                             subtitle = project.cues.size.toString() + " 条字幕 · 已保存项目",
                             badge = "字幕",
                             onClick = { onOpenProject(project) },
+                            onDelete = { pendingDelete = project },
                         )
                     }
                 }
@@ -333,6 +337,31 @@ fun LibraryScreen(
         }
 
         Spacer(Modifier.height(40.dp))
+    }
+
+    val deleting = pendingDelete
+    if (deleting != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除字幕项目？") },
+            text = {
+                Text(
+                    "会删除「" + deleting.name.ifBlank { "这个视频" } + "」在本机保存的 " +
+                        deleting.cues.size + " 条字幕。视频文件不会动，删除后无法恢复。",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteProject(deleting)
+                        pendingDelete = null
+                    },
+                ) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+            },
+        )
     }
 
     if (showCreatePlaylist) {
@@ -579,6 +608,7 @@ private fun LibraryRow(
     subtitle: String,
     badge: String,
     onClick: () -> Unit,
+    onDelete: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -602,11 +632,21 @@ private fun LibraryRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (onDelete != null) {
+                IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        Icons.Filled.DeleteOutline,
+                        contentDescription = "删除字幕项目",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Spacer(Modifier.height(2.dp))
         Text(

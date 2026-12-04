@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.Button
@@ -29,6 +30,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,8 +60,10 @@ fun TasksScreen(
     onDiscardPending: () -> Unit,
     projects: List<SavedSubtitleProject>,
     onOpenProject: (SavedSubtitleProject) -> Unit,
+    onDeleteProject: (SavedSubtitleProject) -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<SavedSubtitleProject?>(null) }
 
     Column(
         modifier = Modifier
@@ -166,6 +171,7 @@ fun TasksScreen(
                         if (sourceAvailable) "" else " · 源不可访问",
                     action = "继续编辑",
                     onClick = { onOpenProject(project) },
+                    onDelete = { pendingDelete = project },
                 )
                 Spacer(Modifier.height(8.dp))
             }
@@ -180,6 +186,31 @@ fun TasksScreen(
         }
 
         Spacer(Modifier.height(40.dp))
+    }
+
+    val deleting = pendingDelete
+    if (deleting != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除字幕项目？") },
+            text = {
+                Text(
+                    "会删除「" + deleting.name.ifBlank { "这个视频" } + "」在本机保存的 " +
+                        deleting.cues.size + " 条字幕。视频文件不会动，删除后无法恢复。",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteProject(deleting)
+                        pendingDelete = null
+                    },
+                ) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+            },
+        )
     }
 }
 
@@ -206,6 +237,7 @@ private fun TaskRow(
     subtitle: String,
     action: String,
     onClick: () -> Unit,
+    onDelete: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -249,11 +281,21 @@ private fun TaskRow(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
         )
-        Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (onDelete != null) {
+            IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    Icons.Filled.DeleteOutline,
+                    contentDescription = "删除字幕项目",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

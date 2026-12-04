@@ -1,6 +1,6 @@
 {
-  "versionName": "0.4.0",
-  "versionCode": 7,
-  "url": "https://github.com/ymkdr/subflow/releases/download/v0.4.0/SubFlow-0.4.0.apk",
-  "notes": "首个公开版本。"
+  "versionName": "0.4.1",
+  "versionCode": 8,
+  "url": "https://github.com/ymkdr/subflow/releases/download/v0.4.1/SubFlow-0.4.1.apk",
+  "notes": "新增：可以删除字幕项目；离线翻译改用本机 OPUS-MT 模型。"
 }

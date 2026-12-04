@@ -736,6 +736,10 @@ fun SubFlowApp() {
                     ),
                 )
             },
+            onDeleteProject = { project ->
+                SubtitleProjectStore.delete(context, project.uri)
+                recentProjects = SubtitleProjectStore.list(context)
+            },
             onOpenVideo = { video ->
                 playerBackTo = AppScreen.Library
                 go(AppScreen.Player(Uri.parse(video.uri), video.name))
@@ -933,6 +937,10 @@ fun SubFlowApp() {
                         subtitleName = "已保存字幕",
                     ),
                 )
+            },
+            onDeleteProject = { project ->
+                SubtitleProjectStore.delete(context, project.uri)
+                recentProjects = SubtitleProjectStore.list(context)
             },
         )
         AppScreen.Overlay -> OverlayScreen(onBack = { go(overlayBackTo, forward = false) })
