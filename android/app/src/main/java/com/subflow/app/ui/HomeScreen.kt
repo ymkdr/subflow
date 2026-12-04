@@ -140,16 +140,32 @@ fun HomeScreen(
 
         val onboardingContext = LocalContext.current
 
-        // Update check: silent, best effort, one prompt per launch at most.
+        // Update check: silent, best effort, and never for a version the user
+        // already waved away.
+        val updatePrefs = remember {
+            onboardingContext.getSharedPreferences(
+                "subflow_update",
+                android.content.Context.MODE_PRIVATE,
+            )
+        }
         var update by remember { mutableStateOf<com.subflow.app.data.UpdateInfo?>(null) }
         LaunchedEffect(Unit) {
             val found = com.subflow.app.data.UpdateChecker.check(onboardingContext)
-            if (found != null && found.url.isNotBlank()) update = found
+            val skipped = updatePrefs.getInt("skipped_version_code", 0)
+            if (found != null && found.url.isNotBlank() && found.versionCode != skipped) {
+                update = found
+            }
+        }
+        fun dismissUpdate(info: com.subflow.app.data.UpdateInfo?) {
+            info?.let {
+                updatePrefs.edit().putInt("skipped_version_code", it.versionCode).apply()
+            }
+            update = null
         }
         val pendingUpdate = update
         if (pendingUpdate != null) {
             AlertDialog(
-                onDismissRequest = { update = null },
+                onDismissRequest = { dismissUpdate(pendingUpdate) },
                 title = { Text("有新版本 " + pendingUpdate.versionName) },
                 text = {
                     Text(
@@ -168,12 +184,14 @@ fun HomeScreen(
                                     ),
                                 )
                             }
-                            update = null
+                            dismissUpdate(pendingUpdate)
                         },
                     ) { Text("去下载") }
                 },
                 dismissButton = {
-                    TextButton(onClick = { update = null }) { Text("以后再说") }
+                    TextButton(onClick = { dismissUpdate(pendingUpdate) }) {
+                        Text("以后再说")
+                    }
                 },
             )
         }

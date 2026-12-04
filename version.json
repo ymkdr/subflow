@@ -1,6 +1,6 @@
 {
-  "versionName": "0.4.5",
-  "versionCode": 12,
+  "versionName": "0.4.3",
+  "versionCode": 10,
   "url": "https://github.com/ymkdr/subflow/releases/download/v0.4.3/SubFlow-0.4.3.apk",
-  "notes": "验证：点「以后再说」后同一版本不再提示。"
+  "notes": "同一个版本只提示一次更新：点「以后再说」后不再打扰。"
 }
