@@ -100,6 +100,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.subflow.app.data.AsrLanguage
 import com.subflow.app.data.ModelSelection
@@ -635,6 +636,7 @@ fun TranslateSettingsScreen(
                 label = { Text("大模型") },
             )
         }
+        Spacer(Modifier.height(4.dp))
         Text(
             if (engine == TranslationSettings.ENGINE_OFFLINE) {
                 "首次从 hf-mirror 下载模型后，无需联网或 API Key。" +
@@ -684,14 +686,16 @@ fun TranslateSettingsScreen(
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
         ) {
             Text(
                 when {
                     offlineBusy -> "下载中…"
-                    offlineReady -> "检查 / 重新下载离线模型（日→中）"
+                    // Word joiners keep the language pair and its parentheses on one line.
+                    offlineReady -> "检查 / 重新下载离线模型（\u2060日\u2060→\u2060中\u2060）"
                     else -> "下载离线模型（日→中，约 215 MB）"
                 },
+                textAlign = TextAlign.Center,
             )
         }
         offlineMessage?.let {
@@ -724,6 +728,7 @@ fun TranslateSettingsScreen(
             }
         }
         if (preset.hint.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
             Text(
                 preset.hint,
                 style = MaterialTheme.typography.bodySmall,
