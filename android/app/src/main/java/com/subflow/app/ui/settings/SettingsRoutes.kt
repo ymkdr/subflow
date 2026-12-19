@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
@@ -64,6 +65,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -609,7 +611,7 @@ fun TranslateSettingsScreen(
 
     SettingsPage(title = "翻译", onBack = onBack) {
         Text(
-            "翻译默认走本机离线模型：不用 Key、不联网，质量一般；换成大模型质量更好，但字幕文本会发给服务商。",
+            "大模型翻译会将字幕文本发送给服务商。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -622,12 +624,12 @@ fun TranslateSettingsScreen(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(
+            TranslationChip(
                 selected = engine == TranslationSettings.ENGINE_OFFLINE,
                 onClick = { engine = TranslationSettings.ENGINE_OFFLINE },
                 label = { Text("离线（默认）") },
             )
-            FilterChip(
+            TranslationChip(
                 selected = engine == TranslationSettings.ENGINE_REMOTE,
                 onClick = { engine = TranslationSettings.ENGINE_REMOTE },
                 label = { Text("大模型") },
@@ -635,10 +637,10 @@ fun TranslateSettingsScreen(
         }
         Text(
             if (engine == TranslationSettings.ENGINE_OFFLINE) {
-                "离线：本机运行 OPUS-MT 模型，不用 Key、不联网。日语经英语转成中文，" +
-                    "首次需要下载模型（日→中约 215 MB，英→中约 110 MB），从 hf-mirror 下载。"
+                "首次从 hf-mirror 下载模型后，无需联网或 API Key。" +
+                    "仅支持日语译中文（经英语，约 215 MB）和英语译中文（约 110 MB）。"
             } else {
-                "大模型：质量更好，需要填下面的服务商与 Key；字幕文本会发给服务商。"
+                "请联网，选择服务商并填写 API Key。"
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -709,7 +711,7 @@ fun TranslateSettingsScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             TranslationPresets.all.forEach { candidate ->
-                FilterChip(
+                TranslationChip(
                     selected = candidate.id == presetId,
                     onClick = {
                         presetId = candidate.id
@@ -766,7 +768,7 @@ fun TranslateSettingsScreen(
             Text("自动提取术语（多一次模型调用）", style = MaterialTheme.typography.bodySmall)
         }
         Text(
-            "只有字幕文本会发给服务商，视频和音频不会上传。默认只放内存，关掉 App 就没了。",
+            "视频和音频不会上传。API Key 默认只保存在内存中。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -837,6 +839,35 @@ fun TranslateSettingsScreen(
             )
         }
     }
+}
+
+@Composable
+private fun TranslationChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = label,
+        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = colors.primaryContainer,
+            selectedLabelColor = colors.onPrimaryContainer,
+            selectedLeadingIconColor = colors.onPrimaryContainer,
+        ),
+        leadingIcon = if (selected) {
+            {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(FilterChipDefaults.IconSize),
+                )
+            }
+        } else null,
+    )
 }
 
 // ---------------------------------------------------------------------------

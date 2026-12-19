@@ -42,6 +42,8 @@ class AppearanceSettings(context: Context) {
 private val DarkColors = darkColorScheme(
     primary = Color(0xFF8AB4FF),
     onPrimary = Color(0xFF002B66),
+    primaryContainer = Color(0xFF3468AC),
+    onPrimaryContainer = Color(0xFFEAF1FF),
     secondary = Color(0xFFB8C8E8),
     background = Color(0xFF0E0E10),
     onBackground = Color(0xFFE6E8EF),
@@ -63,6 +65,8 @@ private val DarkColors = darkColorScheme(
 private val LightColors = lightColorScheme(
     primary = Color(0xFF2F6FE4),
     onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFD9E4FF),
+    onPrimaryContainer = Color(0xFF0B2B5B),
     secondary = Color(0xFF4A5A78),
     background = Color(0xFFF5F6F8),
     onBackground = Color(0xFF14161B),
