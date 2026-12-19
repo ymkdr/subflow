@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.subflow.app.data.AsrLanguage
 import com.subflow.app.data.SavedSubtitleProject
 import com.subflow.app.data.library.LibraryVideo
@@ -307,46 +308,45 @@ fun HomeScreen(
             Spacer(Modifier.width(10.dp))
             Text("生成中文字幕", style = MaterialTheme.typography.titleSmall)
         }
-        Spacer(Modifier.height(10.dp))
-        OutlinedButton(
+        Spacer(Modifier.height(8.dp))
+        TextButton(
             onClick = onPickVideo,
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 54.dp),
-            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp),
         ) {
             Icon(Icons.Filled.Movie, contentDescription = null)
-            Spacer(Modifier.width(10.dp))
-            Text("播放视频 / 音频", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.width(8.dp))
+            Text("播放视频 / 音频")
         }
 
-        // Generation options: one compact line, not a card on par with content.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 44.dp)
-                .clickable { showOptions = true }
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        // Keep the full line available for long language and model names.
+        val summaryStyle = MaterialTheme.typography.bodySmall.copy(
+            fontSize = 13.sp,
+            lineHeight = 20.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val summaryBackground = if (MaterialTheme.colorScheme.background.alpha < 1f) {
+            Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp)
+        } else {
+            Modifier
+        }
+        Column(Modifier.fillMaxWidth().then(summaryBackground).padding(top = 8.dp)) {
             Text(
                 "识别 " + languageLabel(language) + " · 强背景音 " +
                     (if (strongBackgroundAudio) "开" else "关") +
                     " · 生成后翻译 " + (if (generateTranslate) "开" else "关"),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
+                style = summaryStyle,
+                modifier = Modifier.fillMaxWidth().clickable { showOptions = true },
             )
-            Text(
-                "生成设置",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        if (translationSummary.isNotBlank()) {
-            Text(
-                translationSummary,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (translationSummary.isNotBlank()) {
+                Text(translationSummary, style = summaryStyle, modifier = Modifier.fillMaxWidth())
+            }
+            TextButton(
+                onClick = { showOptions = true },
+                modifier = Modifier.align(Alignment.End).defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("生成设置")
+            }
         }
 
         if (continueWatching.isNotEmpty()) {
