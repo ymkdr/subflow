@@ -6,6 +6,7 @@ import com.subflow.app.data.AudioFxSettings
 import com.subflow.app.data.BackupManager
 import com.subflow.app.ui.components.appCard
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,6 +64,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +73,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -93,6 +96,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.subflow.app.data.AsrLanguage
@@ -144,15 +148,41 @@ fun SettingsHomeScreen(
         )
         Spacer(Modifier.height(14.dp))
 
-        GroupRow(Icons.Filled.WbSunny, "外观", appearanceSummary, onOpenAppearance)
-        GroupRow(Icons.Filled.Translate, "翻译", translationSummary, onOpenTranslate)
-        GroupRow(Icons.Filled.Language, "识别与语言", languageSummary, onOpenLanguage)
-        GroupRow(Icons.Filled.Subtitles, "字幕与悬浮窗", subtitleSummary, onOpenSubtitle)
-        GroupRow(Icons.Filled.PlayArrow, "播放", playbackSummary, onOpenPlayback)
-        GroupRow(Icons.Filled.Storage, "存储与模型", storageSummary, onOpenStorage)
-        GroupRow(Icons.Filled.Info, "关于与诊断", "版本 · 隐私 · 开源许可", onOpenAbout)
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Column {
+                GroupRow(Icons.Filled.WbSunny, "外观", appearanceSummary, onOpenAppearance)
+                GroupDivider()
+                GroupRow(Icons.Filled.Translate, "翻译", translationSummary, onOpenTranslate)
+                GroupDivider()
+                GroupRow(Icons.Filled.Language, "识别与语言", languageSummary, onOpenLanguage)
+                GroupDivider()
+                GroupRow(Icons.Filled.Subtitles, "字幕与悬浮窗", subtitleSummary, onOpenSubtitle)
+                GroupDivider()
+                GroupRow(Icons.Filled.PlayArrow, "播放", playbackSummary, onOpenPlayback)
+                GroupDivider()
+                GroupRow(Icons.Filled.Storage, "存储与模型", storageSummary, onOpenStorage)
+                GroupDivider()
+                GroupRow(Icons.Filled.Info, "关于与诊断", "版本 · 隐私 · 开源许可", onOpenAbout)
+            }
+        }
         Spacer(Modifier.height(40.dp))
     }
+}
+
+private val GroupPadding = 16.dp
+private val GroupIconSize = 24.dp
+private val GroupIconGap = 12.dp
+
+@Composable
+private fun GroupDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = GroupPadding + GroupIconSize + GroupIconGap, end = GroupPadding),
+        color = MaterialTheme.colorScheme.outlineVariant,
+    )
 }
 
 @Composable
@@ -165,19 +195,27 @@ private fun GroupRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .defaultMinSize(minHeight = 64.dp)
-            .padding(bottom = 8.dp)
-            .appCard(RoundedCornerShape(14.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = GroupPadding, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        Icon(
+            icon,
+            contentDescription = null,
+            modifier = Modifier.size(GroupIconSize),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Column(Modifier.weight(1f).padding(start = GroupIconGap, end = 8.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
             Text(
                 summary,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

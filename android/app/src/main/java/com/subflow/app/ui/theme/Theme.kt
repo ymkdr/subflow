@@ -46,6 +46,7 @@ private val DarkColors = darkColorScheme(
     background = Color(0xFF0E0E10),
     onBackground = Color(0xFFE6E8EF),
     surface = Color(0xFF17181C),
+    surfaceContainerLow = Color(0xFF17181C),
     onSurface = Color(0xFFE6E8EF),
     surfaceVariant = Color(0xFF25272E),
     onSurfaceVariant = Color(0xFFBFC4CF),
@@ -66,6 +67,7 @@ private val LightColors = lightColorScheme(
     background = Color(0xFFF5F6F8),
     onBackground = Color(0xFF14161B),
     surface = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFFFFFF),
     onSurface = Color(0xFF14161B),
     surfaceVariant = Color(0xFFE9ECF2),
     onSurfaceVariant = Color(0xFF5A6170),
@@ -101,6 +103,7 @@ fun SubFlowTheme(
         base.copy(
             background = Color.Transparent,
             surface = base.surface.copy(alpha = 0.88f),
+            surfaceContainerLow = base.surfaceContainerLow.copy(alpha = 0.92f),
             surfaceVariant = base.surfaceVariant.copy(alpha = 0.80f),
         )
     } else {
