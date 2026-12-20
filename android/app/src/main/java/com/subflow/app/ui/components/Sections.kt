@@ -50,18 +50,20 @@ fun SectionCard(
 }
 
 /**
- * Apply to the full-height content layer above a wallpaper, not to the image.
- * Use the resolved surface so a forced light theme keeps dark text legible.
+ * A short top-only scrim for the header text. AppBackdrop already supplies the
+ * base readability scrim; fading this one out by 40% of the viewport keeps the
+ * user's photo visible instead of covering the whole page.
  */
 @Composable
 fun Modifier.wallpaperScrim(enabled: Boolean): Modifier {
     if (!enabled) return this
-    val surface = MaterialTheme.colorScheme.surface.copy(alpha = 1f)
+    val surface = MaterialTheme.colorScheme.surface
     return background(
         Brush.verticalGradient(
-            0f to surface.copy(alpha = 0.78f),
-            0.42f to surface,
-            1f to surface,
+            0f to surface.copy(alpha = 0.45f),
+            0.15f to surface.copy(alpha = 0.28f),
+            0.30f to surface.copy(alpha = 0.05f),
+            0.40f to surface.copy(alpha = 0f),
         ),
     )
 }
