@@ -9,6 +9,7 @@ import com.subflow.app.ui.components.SectionHeading
 import com.subflow.app.ui.components.appCard
 import com.subflow.app.ui.theme.SubFlowSpacing
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,6 +66,7 @@ import androidx.compose.foundation.background
 import kotlinx.coroutines.withContext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -99,6 +103,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -227,6 +232,7 @@ private fun GroupRow(
 private fun SettingsPage(
     title: String,
     onBack: () -> Unit,
+    scrollBottomInset: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Scaffold(
@@ -244,11 +250,20 @@ private fun SettingsPage(
             )
         },
     ) { padding ->
+        // The shell already places the viewport above its navigation bar.
+        val direction = LocalLayoutDirection.current
+        val bottom = padding.calculateBottomPadding()
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .padding(
+                    start = padding.calculateStartPadding(direction),
+                    top = padding.calculateTopPadding(),
+                    end = padding.calculateEndPadding(direction),
+                    bottom = if (scrollBottomInset) 0.dp else bottom,
+                )
                 .verticalScroll(rememberScrollState())
+                .padding(bottom = if (scrollBottomInset) bottom else 0.dp)
                 .padding(20.dp),
         ) {
             content()
@@ -606,7 +621,7 @@ fun TranslateSettingsScreen(
         settings.setApiKey(key)
     }
 
-    SettingsPage(title = "翻译", onBack = onBack) {
+    SettingsPage(title = "翻译", onBack = onBack, scrollBottomInset = true) {
         SectionHeading("翻译引擎")
         Spacer(Modifier.height(SubFlowSpacing.withinGroup))
         SectionCard {
@@ -653,6 +668,11 @@ fun TranslateSettingsScreen(
             val offlineReady = remember(offlineTick) { OpusMt.isReady(context, "ja") }
             OutlinedButton(
                 enabled = !offlineBusy,
+                border = if (offlineBusy) {
+                    ButtonDefaults.outlinedButtonBorder(enabled = false)
+                } else {
+                    BorderStroke(1.dp, translationOutline())
+                },
                 onClick = {
                     offlineBusy = true
                     offlineMessage = null
@@ -849,6 +869,9 @@ fun TranslateSettingsScreen(
 }
 
 @Composable
+private fun translationOutline(): Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+
+@Composable
 private fun TranslationChip(
     selected: Boolean,
     onClick: () -> Unit,
@@ -860,6 +883,11 @@ private fun TranslationChip(
         onClick = onClick,
         label = label,
         modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = translationOutline(),
+        ),
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = colors.primaryContainer,
             selectedLabelColor = colors.onPrimaryContainer,
