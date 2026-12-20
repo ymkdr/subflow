@@ -1,12 +1,13 @@
 package com.subflow.app.ui
 
-import com.subflow.app.ui.components.appCard
-
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -14,14 +15,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.ScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.FolderOpen
@@ -29,19 +30,17 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,18 +56,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.subflow.app.data.AsrLanguage
 import com.subflow.app.data.SavedSubtitleProject
 import com.subflow.app.data.library.LibraryVideo
+import com.subflow.app.ui.components.SectionCard
+import com.subflow.app.ui.components.SectionHeading
+import com.subflow.app.ui.components.wallpaperScrim
+import com.subflow.app.ui.theme.SubFlowSpacing
 
-/**
- * Home (batch 2 layout).
- *
- * One primary action (pick a file, generate subtitles), the alternatives as
- * text next to it, tools as a single compact row, and recent subtitles shown
- * as a horizontal strip instead of an endless vertical list.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
@@ -108,36 +103,23 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .wallpaperScrim(enabled = MaterialTheme.colorScheme.background.alpha < 1f)
             .statusBarsPadding()
             .verticalScroll(scrollState)
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(20.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "SubFlow",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text = "外文视频 · 中文字幕",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            IconButton(onClick = onOpenSettings) {
-                Icon(
-                    Icons.Filled.Settings,
-                    contentDescription = "设置",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        Text(
+            text = "SubFlow",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = "外文视频 · 中文字幕",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
         val onboardingContext = LocalContext.current
 
@@ -208,15 +190,9 @@ fun HomeScreen(
             mutableStateOf(!prefs.getBoolean("seen", false))
         }
         if (showOnboarding) {
-            Spacer(Modifier.height(14.dp))
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                ),
-            ) {
-                Column(Modifier.padding(16.dp)) {
+            Spacer(Modifier.height(SubFlowSpacing.cardPadding))
+            SectionCard {
+                Column {
                     Text(
                         "三步就能出中文字幕",
                         style = MaterialTheme.typography.titleSmall,
@@ -263,8 +239,8 @@ fun HomeScreen(
                 Spacer(Modifier.height(4.dp))
                 OutlinedButton(
                     onClick = onOpenRunning,
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp),
-                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                    shape = MaterialTheme.shapes.medium,
                 ) { Text("查看进度") }
             }
         }
@@ -286,77 +262,92 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onResumePending, shape = RoundedCornerShape(10.dp)) {
+                    Button(onClick = onResumePending, shape = MaterialTheme.shapes.medium) {
                         Text("继续")
                     }
-                    OutlinedButton(onClick = onDiscardPending, shape = RoundedCornerShape(10.dp)) {
+                    OutlinedButton(onClick = onDiscardPending, shape = MaterialTheme.shapes.medium) {
                         Text("放弃")
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(SubFlowSpacing.betweenGroups))
+        SectionCard {
+            Button(
+                onClick = onGenerate,
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp),
+                shape = MaterialTheme.shapes.medium,
+            ) {
+                Icon(Icons.Filled.AutoAwesome, contentDescription = null)
+                Spacer(Modifier.width(SubFlowSpacing.withinGroup))
+                Text("生成中文字幕", style = MaterialTheme.typography.titleMedium)
+            }
 
-        // Two explicit entries: generate subtitles, or just play.
-        Button(
-            onClick = onGenerate,
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp),
-            shape = RoundedCornerShape(16.dp),
-        ) {
-            Icon(Icons.Filled.AutoAwesome, contentDescription = null)
-            Spacer(Modifier.width(10.dp))
-            Text("生成中文字幕", style = MaterialTheme.typography.titleSmall)
+            val summaryStyle = MaterialTheme.typography.bodyMedium.copy(
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(SubFlowSpacing.withinGroup),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f)
+                        .clickable { showOptions = true }
+                        .defaultMinSize(minHeight = 48.dp),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("识别 " + languageLabel(language), style = summaryStyle)
+                        Text("强背景音 " + (if (strongBackgroundAudio) "开" else "关"), style = summaryStyle)
+                    }
+                    Text("生成后翻译 " + (if (generateTranslate) "开" else "关"), style = summaryStyle)
+                }
+                TextButton(
+                    onClick = { showOptions = true },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("生成设置")
+                }
+            }
+            // Use the entire card width for long provider/model names.
+            if (translationSummary.isNotBlank()) {
+                Text(
+                    if (translationSummary == "翻译：未配置（点右上角齿轮）") {
+                        "翻译：未配置（设置 → 翻译）"
+                    } else {
+                        translationSummary
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    style = summaryStyle,
+                )
+            }
         }
-        Spacer(Modifier.height(8.dp))
-        TextButton(
+
+        Spacer(Modifier.height(SubFlowSpacing.withinGroup))
+        OutlinedButton(
             onClick = onPickVideo,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+            shape = MaterialTheme.shapes.large,
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
         ) {
-            Icon(Icons.Filled.Movie, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Filled.Movie, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(SubFlowSpacing.withinGroup))
             Text("播放视频 / 音频")
         }
 
-        // Keep the full line available for long language and model names.
-        val summaryStyle = MaterialTheme.typography.bodySmall.copy(
-            fontSize = 13.sp,
-            lineHeight = 20.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        val summaryBackground = if (MaterialTheme.colorScheme.background.alpha < 1f) {
-            Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(12.dp))
-                .padding(horizontal = 12.dp)
-        } else {
-            Modifier
-        }
-        Column(Modifier.fillMaxWidth().then(summaryBackground).padding(top = 8.dp)) {
-            Text(
-                "识别 " + languageLabel(language) + " · 强背景音 " +
-                    (if (strongBackgroundAudio) "开" else "关") +
-                    " · 生成后翻译 " + (if (generateTranslate) "开" else "关"),
-                style = summaryStyle,
-                modifier = Modifier.fillMaxWidth().clickable { showOptions = true },
-            )
-            if (translationSummary.isNotBlank()) {
-                Text(translationSummary, style = summaryStyle, modifier = Modifier.fillMaxWidth())
-            }
-            TextButton(
-                onClick = { showOptions = true },
-                modifier = Modifier.align(Alignment.End).defaultMinSize(minHeight = 48.dp),
-            ) {
-                Text("生成设置")
-            }
-        }
-
         if (continueWatching.isNotEmpty()) {
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(SubFlowSpacing.betweenGroups))
             SectionHeader(
                 title = "继续观看",
                 actionLabel = "历史",
                 onAction = onOpenLibrary,
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(SubFlowSpacing.withinGroup))
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -367,14 +358,14 @@ fun HomeScreen(
             }
         }
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(SubFlowSpacing.betweenGroups))
 
         SectionHeader(
             title = "最近字幕",
             actionLabel = if (recentProjects.isEmpty()) null else "全部",
             onAction = onOpenLibrary,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(SubFlowSpacing.withinGroup))
         if (recentProjects.isEmpty()) {
             EmptyCard(
                 title = "还没有生成过字幕",
@@ -391,14 +382,9 @@ fun HomeScreen(
             }
         }
 
-        Spacer(Modifier.height(26.dp))
-
-        Text(
-            "工具",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(SubFlowSpacing.betweenGroups))
+        SectionHeading("工具")
+        Spacer(Modifier.height(SubFlowSpacing.withinGroup))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ToolButton(
                 icon = Icons.Filled.GraphicEq,
@@ -423,8 +409,14 @@ fun HomeScreen(
         Spacer(Modifier.height(40.dp))
 
         if (showOptions) {
-            ModalBottomSheet(onDismissRequest = { showOptions = false }) {
-                Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
+            ModalBottomSheet(
+                onDismissRequest = { showOptions = false },
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp).padding(bottom = 32.dp),
+                ) {
                     Text("生成设置", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(14.dp))
                     Text(
@@ -433,7 +425,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(SubFlowSpacing.withinGroup)) {
                         listOf(
                             AsrLanguage.AUTO to "自动",
                             AsrLanguage.ZH to "中文",
@@ -517,12 +509,9 @@ fun HomeScreen(
 
 @Composable
 private fun AlertCard(content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .appCard(RoundedCornerShape(14.dp))
-            .padding(14.dp),
-    ) { content() }
+    SectionCard {
+        Column { content() }
+    }
 }
 
 @Composable
@@ -535,14 +524,9 @@ private fun SectionHeader(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.weight(1f),
-        )
+        SectionHeading(title, Modifier.weight(1f))
         if (actionLabel != null) {
-            TextButton(onClick = onAction, contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
+            TextButton(onClick = onAction, contentPadding = PaddingValues(SubFlowSpacing.withinGroup)) {
                 Text(actionLabel, style = MaterialTheme.typography.labelMedium)
             }
         }
@@ -554,36 +538,43 @@ private fun ContinueWatchingCard(
     video: LibraryVideo,
     onClick: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .width(220.dp)
-            .defaultMinSize(minHeight = 92.dp)
-            .appCard(RoundedCornerShape(14.dp))
-            .clickable { onClick() }
-            .padding(12.dp),
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.width(240.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Filled.PlayArrow,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.height(18.dp),
-            )
-            Spacer(Modifier.width(6.dp))
+        Column(Modifier.padding(SubFlowSpacing.cardPadding)) {
             Text(
                 video.name.ifBlank { "视频" },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
+                minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.height(SubFlowSpacing.withinGroup))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(28.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Spacer(Modifier.width(SubFlowSpacing.withinGroup))
+                Text(
+                    "看到 " + formatWatchPosition(video.positionMs),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "看到 " + formatWatchPosition(video.positionMs),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
     }
 }
 
@@ -599,49 +590,44 @@ private fun RecentProjectCard(
     project: SavedSubtitleProject,
     onClick: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .width(220.dp)
-            .defaultMinSize(minHeight = 96.dp)
-            .appCard(RoundedCornerShape(14.dp))
-            .clickable { onClick() }
-            .padding(12.dp),
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.width(212.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Filled.Subtitles,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.height(18.dp),
-            )
-            Spacer(Modifier.width(6.dp))
+        Column(Modifier.padding(12.dp)) {
             Text(
                 project.name.ifBlank { "视频" },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
+                minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.height(SubFlowSpacing.withinGroup))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.Subtitles,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    project.cues.size.toString() + " 条字幕 · 已保存",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        Spacer(Modifier.weight(1f))
-        Text(
-            project.cues.size.toString() + " 条字幕 · 已保存",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
 @Composable
 private fun EmptyCard(title: String, hint: String) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .appCard(RoundedCornerShape(14.dp))
-            .padding(16.dp),
-    ) {
+    SectionCard {
         Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.height(4.dp))
         Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -653,21 +639,24 @@ private fun ToolButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    Column(
-        modifier = modifier
-            .defaultMinSize(minHeight = 64.dp)
-            .appCard(RoundedCornerShape(14.dp))
-            .clickable { onClick() }
-            .padding(vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Surface(
+        onClick = onClick,
+        modifier = modifier.defaultMinSize(minHeight = 64.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+        Column(
+            modifier = Modifier.padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
     }
 }
 
