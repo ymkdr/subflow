@@ -4,14 +4,17 @@ package com.subflow.app.ui.settings
 
 import com.subflow.app.data.AudioFxSettings
 import com.subflow.app.data.BackupManager
+import com.subflow.app.ui.components.SectionCard
+import com.subflow.app.ui.components.SectionHeading
 import com.subflow.app.ui.components.appCard
+import com.subflow.app.ui.theme.SubFlowSpacing
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -28,7 +31,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,7 +77,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -98,7 +99,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -143,19 +143,16 @@ fun SettingsHomeScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
     ) {
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(SubFlowSpacing.betweenGroups))
         Text(
             "设置",
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground,
         )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(SubFlowSpacing.cardPadding))
 
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
+        // Each row owns its padding so the entire width remains clickable.
+        SectionCard(contentPadding = 0.dp) {
             Column {
                 GroupRow(Icons.Filled.WbSunny, "外观", appearanceSummary, onOpenAppearance)
                 GroupDivider()
@@ -172,11 +169,11 @@ fun SettingsHomeScreen(
                 GroupRow(Icons.Filled.Info, "关于与诊断", "版本 · 隐私 · 开源许可", onOpenAbout)
             }
         }
-        Spacer(Modifier.height(40.dp))
+        Spacer(Modifier.height(SubFlowSpacing.betweenGroups))
     }
 }
 
-private val GroupPadding = 16.dp
+private val GroupPadding = SubFlowSpacing.cardPadding
 private val GroupIconSize = 24.dp
 private val GroupIconGap = 12.dp
 
@@ -200,7 +197,7 @@ private fun GroupRow(
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .defaultMinSize(minHeight = 64.dp)
-            .padding(horizontal = GroupPadding, vertical = 12.dp),
+            .padding(horizontal = GroupPadding, vertical = SubFlowSpacing.withinGroup),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -209,11 +206,10 @@ private fun GroupRow(
             modifier = Modifier.size(GroupIconSize),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Column(Modifier.weight(1f).padding(start = GroupIconGap, end = 8.dp)) {
+        Column(Modifier.weight(1f).padding(start = GroupIconGap, end = SubFlowSpacing.withinGroup)) {
             Text(
                 title,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
@@ -611,184 +607,189 @@ fun TranslateSettingsScreen(
     }
 
     SettingsPage(title = "翻译", onBack = onBack) {
-        Text(
-            "大模型翻译会将字幕文本发送给服务商。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(14.dp))
-        Text("翻译引擎", style = MaterialTheme.typography.titleSmall)
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TranslationChip(
-                selected = engine == TranslationSettings.ENGINE_OFFLINE,
-                onClick = { engine = TranslationSettings.ENGINE_OFFLINE },
-                label = { Text("离线（默认）") },
-            )
-            TranslationChip(
-                selected = engine == TranslationSettings.ENGINE_REMOTE,
-                onClick = { engine = TranslationSettings.ENGINE_REMOTE },
-                label = { Text("大模型") },
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            if (engine == TranslationSettings.ENGINE_OFFLINE) {
-                "首次从 hf-mirror 下载模型后，无需联网或 API Key。" +
-                    "仅支持日语译中文（经英语，约 215 MB）和英语译中文（约 110 MB）。"
-            } else {
-                "请联网，选择服务商并填写 API Key。"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(8.dp))
-        val offlineReady = remember(offlineTick) { OpusMt.isReady(context, "ja") }
-        OutlinedButton(
-            enabled = !offlineBusy,
-            onClick = {
-                offlineBusy = true
-                offlineMessage = null
-                scope.launch {
-                    val pairs = OpusMt.pairsFor("ja") ?: emptyList()
-                    val result = withContext(Dispatchers.IO) {
-                        OpusMt.download(
-                            context = context,
-                            pairs = pairs,
-                            onProgress = { progress ->
-                                offlineMessage = "下载中 " + (progress * 100).toInt() + "%"
-                            },
-                        )
-                    }
-                    offlineBusy = false
-                    result.onFailure { error ->
-                        offlineMessage = "下载失败：" + (error.message ?: "网络错误")
-                        return@launch
-                    }
-                    val sample = withContext(Dispatchers.IO) {
-                        runCatching {
-                            OpusMt.translate(
-                                context = context,
-                                texts = listOf("こんにちは、今日はいい天気ですね。"),
-                                source = "ja",
-                            )?.firstOrNull()
-                        }.getOrNull()
-                    }
-                    offlineTick++
-                    offlineMessage = when {
-                        sample.isNullOrBlank() -> "模型已下载，但试译失败"
-                        else -> "离线模型已就绪（日→中）：こんにちは… → " + sample
-                    }
-                }
-            },
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-        ) {
-            Text(
-                when {
-                    offlineBusy -> "下载中…"
-                    // Word joiners keep the language pair and its parentheses on one line.
-                    offlineReady -> "检查 / 重新下载离线模型（\u2060日\u2060→\u2060中\u2060）"
-                    else -> "下载离线模型（日→中，约 215 MB）"
-                },
-                textAlign = TextAlign.Center,
-            )
-        }
-        offlineMessage?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-        Text("服务商", style = MaterialTheme.typography.titleSmall)
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TranslationPresets.all.forEach { candidate ->
+        SectionHeading("翻译引擎")
+        Spacer(Modifier.height(SubFlowSpacing.withinGroup))
+        SectionCard {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(SubFlowSpacing.withinGroup),
+                verticalArrangement = Arrangement.spacedBy(SubFlowSpacing.withinGroup),
+            ) {
                 TranslationChip(
-                    selected = candidate.id == presetId,
-                    onClick = {
-                        presetId = candidate.id
-                        baseUrl = ""
-                        model = ""
-                        message = null
-                    },
-                    label = { Text(candidate.displayName) },
+                    selected = engine == TranslationSettings.ENGINE_OFFLINE,
+                    onClick = { engine = TranslationSettings.ENGINE_OFFLINE },
+                    label = { Text("离线（默认）") },
+                )
+                TranslationChip(
+                    selected = engine == TranslationSettings.ENGINE_REMOTE,
+                    onClick = { engine = TranslationSettings.ENGINE_REMOTE },
+                    label = { Text("大模型") },
+                )
+            }
+            Text(
+                "大模型翻译会将字幕文本发送给服务商。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (engine != TranslationSettings.ENGINE_OFFLINE) {
+                Text(
+                    "请联网，选择服务商并填写 API Key。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
-        if (preset.hint.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
+
+        Spacer(Modifier.height(SubFlowSpacing.betweenGroups))
+        SectionHeading("离线模型")
+        Spacer(Modifier.height(SubFlowSpacing.withinGroup))
+        SectionCard {
             Text(
-                preset.hint,
-                style = MaterialTheme.typography.bodySmall,
+                "首次从 hf-mirror 下载模型后，无需联网或 API Key。" +
+                    "仅支持日语译中文（经英语，约 215 MB）和英语译中文（约 110 MB）。",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(10.dp))
+            val offlineReady = remember(offlineTick) { OpusMt.isReady(context, "ja") }
+            OutlinedButton(
+                enabled = !offlineBusy,
+                onClick = {
+                    offlineBusy = true
+                    offlineMessage = null
+                    scope.launch {
+                        val pairs = OpusMt.pairsFor("ja") ?: emptyList()
+                        val result = withContext(Dispatchers.IO) {
+                            OpusMt.download(
+                                context = context,
+                                pairs = pairs,
+                                onProgress = { progress ->
+                                    offlineMessage = "下载中 " + (progress * 100).toInt() + "%"
+                                },
+                            )
+                        }
+                        offlineBusy = false
+                        result.onFailure { error ->
+                            offlineMessage = "下载失败：" + (error.message ?: "网络错误")
+                            return@launch
+                        }
+                        val sample = withContext(Dispatchers.IO) {
+                            runCatching {
+                                OpusMt.translate(
+                                    context = context,
+                                    texts = listOf("こんにちは、今日はいい天気ですね。"),
+                                    source = "ja",
+                                )?.firstOrNull()
+                            }.getOrNull()
+                        }
+                        offlineTick++
+                        offlineMessage = when {
+                            sample.isNullOrBlank() -> "模型已下载，但试译失败"
+                            else -> "离线模型已就绪（日→中）：こんにちは… → " + sample
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text(
+                    when {
+                        offlineBusy -> "下载中…"
+                        // Word joiners keep the language pair and its parentheses on one line.
+                        offlineReady -> "检查 / 重新下载离线模型（\u2060日\u2060→\u2060中\u2060）"
+                        else -> "下载离线模型（日→中，约 215 MB）"
+                    },
+                    textAlign = TextAlign.Center,
+                )
+            }
+            offlineMessage?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
 
-        OutlinedTextField(
-            value = baseUrl,
-            onValueChange = { baseUrl = it },
-            label = { Text("Base URL") },
-            placeholder = { Text(preset.baseUrl.ifBlank { "https://…/v1" }) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(10.dp))
-        OutlinedTextField(
-            value = model,
-            onValueChange = { model = it },
-            label = { Text("模型名") },
-            placeholder = { Text(preset.defaultModel.ifBlank { "deepseek-flash" }) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(10.dp))
-        OutlinedTextField(
-            value = key,
-            onValueChange = { key = it },
-            label = { Text("API Key") },
-            placeholder = { Text(if (preset.requiresKey) "sk-…" else "本地服务通常不需要") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = saveKey, onCheckedChange = { saveKey = it })
-            Text("把 Key 保存在本机", style = MaterialTheme.typography.bodySmall)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = autoGlossary, onCheckedChange = { autoGlossary = it })
-            Text("自动提取术语（多一次模型调用）", style = MaterialTheme.typography.bodySmall)
-        }
-        Text(
-            "视频和音频不会上传。API Key 默认只保存在内存中。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Spacer(Modifier.height(SubFlowSpacing.betweenGroups))
+        SectionHeading("服务商")
+        Spacer(Modifier.height(SubFlowSpacing.withinGroup))
+        SectionCard {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(SubFlowSpacing.withinGroup),
+                verticalArrangement = Arrangement.spacedBy(SubFlowSpacing.withinGroup),
+            ) {
+                TranslationPresets.all.forEach { candidate ->
+                    TranslationChip(
+                        selected = candidate.id == presetId,
+                        onClick = {
+                            presetId = candidate.id
+                            baseUrl = ""
+                            model = ""
+                            message = null
+                        },
+                        label = { Text(candidate.displayName) },
+                    )
+                }
+            }
+            if (preset.hint.isNotBlank()) {
+                Text(
+                    preset.hint,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
-        Spacer(Modifier.height(16.dp))
+            OutlinedTextField(
+                value = baseUrl,
+                onValueChange = { baseUrl = it },
+                label = { Text("Base URL") },
+                placeholder = { Text(preset.baseUrl.ifBlank { "https://…/v1" }) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = model,
+                onValueChange = { model = it },
+                label = { Text("模型名") },
+                placeholder = { Text(preset.defaultModel.ifBlank { "deepseek-flash" }) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = key,
+                onValueChange = { key = it },
+                label = { Text("API Key") },
+                placeholder = { Text(if (preset.requiresKey) "sk-…" else "本地服务通常不需要") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = saveKey, onCheckedChange = { saveKey = it })
+                Text("把 Key 保存在本机", style = MaterialTheme.typography.bodyMedium)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = autoGlossary, onCheckedChange = { autoGlossary = it })
+                Text("自动提取术语（多一次模型调用）", style = MaterialTheme.typography.bodyMedium)
+            }
+            Text(
+                "视频和音频不会上传。API Key 默认只保存在内存中。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Spacer(Modifier.height(SubFlowSpacing.cardPadding))
         Button(
             onClick = {
                 persist()
                 messageIsError = false
                 message = "已保存"
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
         ) { Text("保存") }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(SubFlowSpacing.withinGroup))
         OutlinedButton(
             enabled = !testing,
             onClick = {
@@ -821,11 +822,12 @@ fun TranslateSettingsScreen(
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
         ) {
             if (testing) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.height(18.dp).padding(end = 8.dp))
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(SubFlowSpacing.withinGroup))
                     Text("正在测试…")
                 }
             } else {
@@ -835,10 +837,10 @@ fun TranslateSettingsScreen(
 
         val text = message
         if (text != null) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(SubFlowSpacing.withinGroup))
             Text(
                 text,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = if (messageIsError) MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.onSurfaceVariant,
             )

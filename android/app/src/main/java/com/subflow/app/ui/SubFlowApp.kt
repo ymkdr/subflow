@@ -134,7 +134,7 @@ fun SubFlowApp() {
         if (translationSettings.engine == TranslationSettings.ENGINE_OFFLINE) {
             "翻译：离线（本机）"
         } else if (translationSettings.apiKey().isBlank() && preset.requiresKey) {
-            "翻译：未配置（点右上角齿轮）"
+            "翻译：未配置（设置 → 翻译）"
         } else {
             "翻译：" + preset.displayName + " · " + translationSettings.effectiveModel()
         }

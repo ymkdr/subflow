@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import com.subflow.app.ui.theme.SubFlowSpacing
 
 /** Wrapping heading for TalkBack navigation. The parent owns section spacing. */
@@ -31,6 +32,7 @@ fun SectionHeading(title: String, modifier: Modifier = Modifier) {
 @Composable
 fun SectionCard(
     modifier: Modifier = Modifier,
+    contentPadding: Dp = SubFlowSpacing.cardPadding,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -40,7 +42,7 @@ fun SectionCard(
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(
-            modifier = Modifier.padding(SubFlowSpacing.cardPadding),
+            modifier = Modifier.padding(contentPadding),
             verticalArrangement = Arrangement.spacedBy(SubFlowSpacing.withinGroup),
             content = content,
         )
