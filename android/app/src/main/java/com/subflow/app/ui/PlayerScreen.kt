@@ -41,6 +41,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,6 +77,7 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -88,7 +95,7 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.material3.Button
@@ -134,6 +141,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.viewinterop.AndroidView
@@ -181,6 +190,9 @@ import com.subflow.app.data.SubtitleRepository
 import com.subflow.app.data.SubtitleStyle
 import com.subflow.app.data.VideoBookmark
 import com.subflow.app.data.library.LibraryPlaylist
+import com.subflow.app.ui.components.SectionCard
+import com.subflow.app.ui.components.SectionHeading
+import com.subflow.app.ui.theme.SubFlowSpacing
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -2812,113 +2824,194 @@ private fun MoreBody(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = if (compact) 14.dp else 20.dp)
-            .padding(bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(horizontal = if (compact) SubFlowSpacing.withinGroup else SubFlowSpacing.cardPadding)
+            .padding(bottom = SubFlowSpacing.betweenGroups),
+        verticalArrangement = Arrangement.spacedBy(SubFlowSpacing.betweenGroups),
     ) {
-        SectionLabel("画面", first = true)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(
-                selected = resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT,
-                onClick = { onResizeModeChange(AspectRatioFrameLayout.RESIZE_MODE_FIT) },
-                label = { Text("适应") },
+        MoreSection("画面") {
+            FlowRow(
+                modifier = Modifier.padding(horizontal = SubFlowSpacing.cardPadding).padding(top = SubFlowSpacing.withinGroup),
+                horizontalArrangement = Arrangement.spacedBy(SubFlowSpacing.withinGroup),
+            ) {
+                ResizeChip(
+                    selected = resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                    onClick = { onResizeModeChange(AspectRatioFrameLayout.RESIZE_MODE_FIT) },
+                    label = "适应",
+                )
+                ResizeChip(
+                    selected = resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+                    onClick = { onResizeModeChange(AspectRatioFrameLayout.RESIZE_MODE_ZOOM) },
+                    label = "裁剪",
+                )
+            }
+            MoreToggleRow("镜像", mirrored, onMirroredChange)
+            MoreSettingRow(
+                title = "画面缩放",
+                value = (videoScale * 100).toInt().toString() + "%",
+                onClick = onCycleScale,
             )
-            FilterChip(
-                selected = resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
-                onClick = { onResizeModeChange(AspectRatioFrameLayout.RESIZE_MODE_ZOOM) },
-                label = { Text("裁剪") },
-            )
-        }
-        ToggleRow("镜像", mirrored, onMirroredChange)
-        SettingRow(
-            title = "画面缩放",
-            value = (videoScale * 100).toInt().toString() + "%",
-            onClick = onCycleScale,
-        )
-        SettingRow("双指调整画面", onClick = onAdjustVideo)
-        SettingRow(
-            title = "画面比例",
-            value = when (videoRatio) {
-                16f / 9f -> "16:9"
-                4f / 3f -> "4:3"
-                else -> "原始"
-            },
-            onClick = onCycleVideoRatio,
-        )
-        SettingRow(
-            title = "小窗比例",
-            value = pipLabels[pipRatioIndex.coerceIn(0, pipLabels.lastIndex)],
-            onClick = { onPipRatioChange((pipRatioIndex + 1) % pipLabels.size) },
-        )
-
-        SectionLabel("播放")
-        SettingRow(title = "精确跳转", onClick = tracks.onSeek)
-        SettingRow(title = "播放统计", onClick = onStats)
-        SettingRow(
-            title = "书签",
-            value = tracks.bookmarkCount.toString() + " 个",
-            onClick = tracks.onBookmarks,
-        )
-        SettingRow(
-            title = "播放速度",
-            value = String.format(java.util.Locale.US, "%.2f", speed)
-                .trimEnd('0').trimEnd('.') + "×",
-            onClick = { onSpeedChange(nextSpeed) },
-        )
-        if (tracks.audioLabels.size > 1) {
-            SettingRow(
-                title = "音轨",
-                value = tracks.audioLabels.getOrElse(tracks.audioSelection) { "音轨" },
-                onClick = tracks.onCycleAudio,
-            )
-        }
-        if (tracks.textLabels.isNotEmpty()) {
-            SettingRow(
-                title = "内嵌字幕",
-                value = if (tracks.textSelection <= 0) {
-                    "关"
-                } else {
-                    tracks.textLabels.getOrElse(tracks.textSelection - 1) { "字幕" }
+            MoreSettingRow("双指调整画面", onClick = onAdjustVideo)
+            MoreSettingRow(
+                title = "画面比例",
+                value = when (videoRatio) {
+                    16f / 9f -> "16:9"
+                    4f / 3f -> "4:3"
+                    else -> "原始"
                 },
-                onClick = tracks.onCycleText,
+                onClick = onCycleVideoRatio,
+            )
+            MoreSettingRow(
+                title = "小窗比例",
+                value = pipLabels[pipRatioIndex.coerceIn(0, pipLabels.lastIndex)],
+                onClick = { onPipRatioChange((pipRatioIndex + 1) % pipLabels.size) },
             )
         }
-        if (tracks.canScreenshot) {
-            SettingRow(title = "截图当前画面", onClick = tracks.onScreenshot)
+        MoreSection("播放") {
+            MoreSettingRow(title = "精确跳转", onClick = tracks.onSeek)
+            MoreSettingRow(title = "播放统计", onClick = onStats)
+            MoreSettingRow(
+                title = "书签",
+                value = tracks.bookmarkCount.toString() + " 个",
+                onClick = tracks.onBookmarks,
+            )
+            MoreSettingRow(
+                title = "播放速度",
+                value = String.format(java.util.Locale.US, "%.2f", speed)
+                    .trimEnd('0').trimEnd('.') + "×",
+                onClick = { onSpeedChange(nextSpeed) },
+            )
+            if (tracks.audioLabels.size > 1) {
+                MoreSettingRow(
+                    title = "音轨",
+                    value = tracks.audioLabels.getOrElse(tracks.audioSelection) { "音轨" },
+                    onClick = tracks.onCycleAudio,
+                )
+            }
+            if (tracks.textLabels.isNotEmpty()) {
+                MoreSettingRow(
+                    title = "内嵌字幕",
+                    value = if (tracks.textSelection <= 0) {
+                        "关"
+                    } else {
+                        tracks.textLabels.getOrElse(tracks.textSelection - 1) { "字幕" }
+                    },
+                    onClick = tracks.onCycleText,
+                )
+            }
+            if (tracks.canScreenshot) {
+                MoreSettingRow(title = "截图当前画面", onClick = tracks.onScreenshot)
+            }
+            MoreSettingRow(
+                title = "定时关闭",
+                value = if (tracks.sleepMinutes <= 0) "关闭" else tracks.sleepMinutes.toString() + " 分钟",
+                onClick = tracks.onSleepTimer,
+            )
+            MoreSettingRow(
+                title = "播放结束",
+                value = when (tracks.endAction) {
+                    1 -> "下一集"
+                    2 -> "单集循环"
+                    else -> "暂停"
+                },
+                onClick = tracks.onCycleEndAction,
+            )
+            MoreToggleRow("锁定方向", tracks.directionLocked, tracks.onDirectionLock)
+            MoreToggleRow("沉浸式全屏", tracks.immersive, tracks.onImmersiveChange)
+            MoreToggleRow("后台播放", backgroundPlayback, onBackgroundChange)
         }
-        SettingRow(
-            title = "定时关闭",
-            value = if (tracks.sleepMinutes <= 0) "关闭" else tracks.sleepMinutes.toString() + " 分钟",
-            onClick = tracks.onSleepTimer,
-        )
-        SettingRow(
-            title = "播放结束",
-            value = when (tracks.endAction) {
-                1 -> "下一集"
-                2 -> "单集循环"
-                else -> "暂停"
-            },
-            onClick = tracks.onCycleEndAction,
-        )
-        ToggleRow("锁定方向", tracks.directionLocked, tracks.onDirectionLock)
-        ToggleRow("沉浸式全屏", tracks.immersive, tracks.onImmersiveChange)
-        ToggleRow("后台播放", backgroundPlayback, onBackgroundChange)
+        MoreSection("字幕") {
+            MoreSettingRow("字幕提前 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs - 100) })
+            MoreSettingRow("字幕延后 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs + 100) })
+            MoreSettingRow(
+                title = "本视频字幕延迟",
+                value = String.format(java.util.Locale.US, "%+.1f s", videoDelayMs / 1000f),
+                onClick = { onVideoDelayChange(0) },
+            )
+            MoreSettingRow("上一条字幕", enabled = hasSubtitles, onClick = onPrevCue)
+            MoreSettingRow("下一条字幕", enabled = hasSubtitles, onClick = onNextCue)
+            MoreSettingRow("分享字幕", enabled = hasSubtitles, onClick = tracks.onShare)
+            MoreSettingRow("选择已保存字幕…", onClick = tracks.onPickSaved)
+            MoreSettingRow("字幕样式与偏移", onClick = onOpenStyle)
+            MoreSettingRow("翻译字幕", enabled = hasSubtitles, onClick = onTranslate)
+            MoreSettingRow("导出 SRT", enabled = hasSubtitles, onClick = onExport)
+        }
+    }
+}
 
-        SectionLabel("字幕")
-        SettingRow("字幕提前 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs - 100) })
-        SettingRow("字幕延后 0.1 秒", onClick = { onVideoDelayChange(videoDelayMs + 100) })
-        SettingRow(
-            title = "本视频字幕延迟",
-            value = String.format(java.util.Locale.US, "%+.1f s", videoDelayMs / 1000f),
-            onClick = { onVideoDelayChange(0) },
+@Composable
+private fun MoreSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(SubFlowSpacing.withinGroup)) {
+        SectionHeading(title)
+        SectionCard(
+            modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.large),
+            contentPadding = 0.dp,
+            content = content,
         )
-        SettingRow("上一条字幕", enabled = hasSubtitles, onClick = onPrevCue)
-        SettingRow("下一条字幕", enabled = hasSubtitles, onClick = onNextCue)
-        SettingRow("分享字幕", enabled = hasSubtitles, onClick = tracks.onShare)
-        SettingRow("选择已保存字幕…", onClick = tracks.onPickSaved)
-        SettingRow("字幕样式与偏移", onClick = onOpenStyle)
-        SettingRow("翻译字幕", enabled = hasSubtitles, onClick = onTranslate)
-        SettingRow("导出 SRT", enabled = hasSubtitles, onClick = onExport)
+    }
+}
+
+@Composable
+private fun ResizeChip(selected: Boolean, onClick: () -> Unit, label: String) {
+    val colors = MaterialTheme.colorScheme
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        modifier = Modifier.heightIn(min = 48.dp),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true, selected = selected, borderColor = colors.onSurface.copy(alpha = 0.38f),
+        ),
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = colors.primaryContainer,
+            selectedLabelColor = colors.onPrimaryContainer,
+            selectedLeadingIconColor = colors.onPrimaryContainer,
+        ),
+        leadingIcon = if (selected) {
+            { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
+        } else null,
+    )
+}
+
+private fun Modifier.moreRow() = fillMaxWidth()
+    .heightIn(min = 48.dp)
+    .padding(horizontal = SubFlowSpacing.cardPadding, vertical = SubFlowSpacing.withinGroup)
+
+@Composable
+private fun MoreSettingRow(
+    title: String,
+    value: String? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.clickable(enabled = enabled, onClick = onClick).moreRow(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(SubFlowSpacing.withinGroup),
+    ) {
+        Text(
+            title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+            color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f),
+        )
+        if (value != null) {
+            Text(
+                value, modifier = Modifier.weight(1f), textAlign = TextAlign.End,
+                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+            )
+        }
+        Text("›", style = MaterialTheme.typography.titleMedium, color = colors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun MoreToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange).moreRow(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(SubFlowSpacing.withinGroup),
+    ) {
+        Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -3023,9 +3116,9 @@ private fun PlayerMoreSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        scrimColor = Color.Transparent,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.48f),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.large.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp)),
     ) {
         MoreBody(
             speed, onSpeedChange, tracks, videoDelayMs, onVideoDelayChange,
@@ -3040,7 +3133,7 @@ private fun PlayerMoreSheet(
     }
 }
 
-/** Landscape: 3/7-wide translucent panel sliding in from the right. */
+/** Landscape: opaque panel rising from the bottom right. */
 @Composable
 private fun PlayerMorePanel(
     speed: Float,
@@ -3103,7 +3196,7 @@ private fun PlayerMorePanel(
                     modifier = Modifier
                         .fillMaxHeight()
                         .fillMaxWidth(0.5f),
-                    color = MaterialTheme.colorScheme.surface,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     shape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp),
                     tonalElevation = 2.dp,
