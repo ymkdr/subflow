@@ -31,7 +31,7 @@ Android 应用，APK 约 79 MB，需要 Android 8.0 及以上。
 
 ## 安装
 
-1. 到 [Releases](https://github.com/ymkdr/subflow/releases) 下载 `SubFlow-0.4.4.apk`；
+1. 到 [Releases](https://github.com/ymkdr/subflow/releases) 下载 `SubFlow-0.5.0.apk`；
 2. 在手机上打开安装包，按系统提示允许「安装未知来源应用」；
 3. 首次打开时授予「照片和视频」「音乐和音频」只读权限，否则列不出本机文件。
 
