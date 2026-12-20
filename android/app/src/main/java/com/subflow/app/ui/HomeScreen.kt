@@ -314,11 +314,7 @@ fun HomeScreen(
             // Use the entire card width for long provider/model names.
             if (translationSummary.isNotBlank()) {
                 Text(
-                    if (translationSummary == "翻译：未配置（点右上角齿轮）") {
-                        "翻译：未配置（设置 → 翻译）"
-                    } else {
-                        translationSummary
-                    },
+                    translationSummary,
                     modifier = Modifier.fillMaxWidth(),
                     style = summaryStyle,
                 )
