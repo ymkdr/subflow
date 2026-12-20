@@ -48,7 +48,13 @@ private val DarkColors = darkColorScheme(
     background = Color(0xFF0E0E10),
     onBackground = Color(0xFFE6E8EF),
     surface = Color(0xFF17181C),
+    surfaceDim = Color(0xFF101115),
+    surfaceBright = Color(0xFF373B44),
+    surfaceContainerLowest = Color(0xFF101115),
     surfaceContainerLow = Color(0xFF17181C),
+    surfaceContainer = Color(0xFF1E2026),
+    surfaceContainerHigh = Color(0xFF252830),
+    surfaceContainerHighest = Color(0xFF2E323B),
     onSurface = Color(0xFFE6E8EF),
     surfaceVariant = Color(0xFF25272E),
     onSurfaceVariant = Color(0xFFBFC4CF),
@@ -58,10 +64,7 @@ private val DarkColors = darkColorScheme(
     onError = Color(0xFF690005),
 )
 
-/**
- * Light palette. Contrast targets (all >= 4.5:1 on surface/background):
- * onBackground 15.2, onSurfaceVariant 5.9, primary 4.7, error 5.9.
- */
+// Use onSurface/onSurfaceVariant for text on tinted containers.
 private val LightColors = lightColorScheme(
     primary = Color(0xFF2F6FE4),
     onPrimary = Color(0xFFFFFFFF),
@@ -71,7 +74,13 @@ private val LightColors = lightColorScheme(
     background = Color(0xFFF5F6F8),
     onBackground = Color(0xFF14161B),
     surface = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceDim = Color(0xFFDDE2EB),
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFAFBFE),
+    surfaceContainer = Color(0xFFF2F5FA),
+    surfaceContainerHigh = Color(0xFFECF0F6),
+    surfaceContainerHighest = Color(0xFFE5EAF2),
     onSurface = Color(0xFF14161B),
     surfaceVariant = Color(0xFFE9ECF2),
     onSurfaceVariant = Color(0xFF5A6170),
@@ -104,6 +113,7 @@ fun SubFlowTheme(
     val dark = resolveDarkTheme(mode, backdrop, isSystemInDarkTheme())
     val base = if (dark) DarkColors else LightColors
     val colors = if (backdrop.active) {
+        // Keep surfaceContainer opaque for sheets and grouped content.
         base.copy(
             background = Color.Transparent,
             surface = base.surface.copy(alpha = 0.88f),
@@ -113,5 +123,10 @@ fun SubFlowTheme(
     } else {
         base
     }
-    MaterialTheme(colorScheme = colors, content = content)
+    MaterialTheme(
+        colorScheme = colors,
+        typography = SubFlowTypography,
+        shapes = SubFlowShapes,
+        content = content,
+    )
 }
