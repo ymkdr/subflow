@@ -1,6 +1,6 @@
 {
-  "versionName": "0.5.0",
-  "versionCode": 12,
-  "url": "https://github.com/ymkdr/subflow/releases/download/v0.5.0/SubFlow-0.5.0.apk",
-  "notes": "界面大更新：首页、设置、翻译与播放器「更多」面板换新，自定义壁纸重新可见。"
+  "versionName": "0.5.1",
+  "versionCode": 13,
+  "url": "https://github.com/ymkdr/subflow/releases/download/v0.5.1/SubFlow-0.5.1.apk",
+  "notes": "修复只播放不生成字幕时，未加载字幕提示一直显示的问题：现在只在视频开场显示 2 秒后自动消失。"
 }

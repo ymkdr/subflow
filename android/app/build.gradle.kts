@@ -26,8 +26,8 @@ android {
         applicationId = "com.subflow.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 12
-        versionName = "0.5.0"
+        versionCode = 13
+        versionName = "0.5.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

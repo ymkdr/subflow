@@ -298,6 +298,18 @@ fun PlayerScreen(
                 ?: baseCues.ifEmpty { savedProject?.cues.orEmpty() },
         )
     }
+    // The no-subtitle hint is an opening tip, not a permanent banner: show it
+    // briefly for each video, then get out of the way of a play-only session.
+    var showEmptySubtitleHint by remember(currentUri) { mutableStateOf(true) }
+    LaunchedEffect(currentUri, cues.isEmpty()) {
+        if (cues.isEmpty()) {
+            showEmptySubtitleHint = true
+            delay(2_000)
+            showEmptySubtitleHint = false
+        } else {
+            showEmptySubtitleHint = false
+        }
+    }
     var subtitleName by remember(currentUri) {
         mutableStateOf(
             (if (currentUri == videoUri) initialSubtitleName else "")
@@ -1307,7 +1319,7 @@ fun PlayerScreen(
             )
         }
 
-        if (cues.isEmpty()) {
+        if (cues.isEmpty() && showEmptySubtitleHint) {
             Text(
                 text = "未加载字幕 · 点击右上角字幕图标导入 SRT",
                 modifier = Modifier
