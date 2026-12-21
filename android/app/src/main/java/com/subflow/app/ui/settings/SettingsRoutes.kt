@@ -117,6 +117,11 @@ import com.subflow.app.data.TranslationPresets
 import com.subflow.app.data.TranslationRequest
 import com.subflow.app.data.TranslationSettings
 import com.subflow.app.data.VadMode
+import com.subflow.app.data.CacheCleaner
+import com.subflow.app.data.CaptureHub
+import com.subflow.app.data.CaptureStatus
+import com.subflow.app.data.GenerationHub
+import com.subflow.app.data.GenerationStatus
 import kotlinx.coroutines.launch
 
 /**
@@ -1208,6 +1213,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
 // 存储与模型
 // ---------------------------------------------------------------------------
 
+@OptIn(coil.annotation.ExperimentalCoilApi::class)
 @Composable
 fun StorageSettingsScreen(
     onBack: () -> Unit,
@@ -1220,6 +1226,19 @@ fun StorageSettingsScreen(
     onOpenHistory: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val cacheScope = rememberCoroutineScope()
+    val imageLoader = rememberAppImageLoader()
+    var cacheBytes by remember { mutableStateOf<Long?>(null) }
+    var showClearCacheDialog by remember { mutableStateOf(false) }
+    var clearingCache by remember { mutableStateOf(false) }
+    val generationStatus by GenerationHub.status.collectAsState()
+    val captureStatus by CaptureHub.status.collectAsState()
+    val cacheBlocked = generationStatus is GenerationStatus.Running ||
+        captureStatus is CaptureStatus.Recording ||
+        captureStatus is CaptureStatus.Finishing
+    LaunchedEffect(Unit) {
+        cacheBytes = withContext(Dispatchers.IO) { CacheCleaner.cleanupBytes(context) }
+    }
     var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip"),
@@ -1243,6 +1262,21 @@ fun StorageSettingsScreen(
         InfoRow("字幕项目", projectCount.toString() + " 个", onClick = onOpenProjects)
         InfoRow("收藏", favoriteCount.toString() + " 个 · 不参与自动清理", onClick = onOpenFavorites)
         InfoRow("历史记录", "上限 200 条", onClick = onOpenHistory)
+        InfoRow(
+            "清理缓存",
+            when {
+                clearingCache -> "清理中…"
+                cacheBlocked -> "任务进行中"
+                cacheBytes == null -> "计算中…"
+                cacheBytes == 0L -> "0 B"
+                else -> formatCacheSize(cacheBytes ?: 0L)
+            },
+            onClick = if (!cacheBlocked && !clearingCache && (cacheBytes ?: 0L) > 0L) {
+                { showClearCacheDialog = true }
+            } else {
+                null
+            },
+        )
         InfoRow(
             "备份设置 / 历史",
             "导出 ZIP",
@@ -1290,4 +1324,56 @@ fun StorageSettingsScreen(
             },
         )
     }
+
+    if (showClearCacheDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearCacheDialog = false },
+            title = { Text("清理缓存？") },
+            text = {
+                Text(
+                    "将清理约 " + formatCacheSize(cacheBytes ?: 0L) +
+                        " 的临时缓存（帧缩略图、图片缩略图和分享字幕等）。\n\n" +
+                        "字幕项目、历史、收藏、离线模型和壁纸不会删除；未完成的生成进度和录音会保留。",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClearCacheDialog = false
+                    cacheScope.launch {
+                        clearingCache = true
+                        val freed = withContext(Dispatchers.IO) {
+                            runCatching { imageLoader.memoryCache?.clear() }
+                            runCatching { imageLoader.diskCache?.clear() }
+                            runCatching { CacheCleaner.clear(context) }.getOrNull()
+                        }
+                        cacheBytes = withContext(Dispatchers.IO) {
+                            CacheCleaner.cleanupBytes(context)
+                        }
+                        clearingCache = false
+                        android.widget.Toast.makeText(
+                            context,
+                            when {
+                                freed == null -> "清理失败，请重试"
+                                freed > 0L -> "已清理 " + formatCacheSize(freed)
+                                else -> "缓存已是空的"
+                            },
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }) { Text("清理") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearCacheDialog = false }) { Text("取消") }
+            },
+        )
+    }
+}
+
+private fun formatCacheSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024L ->
+        String.format(java.util.Locale.US, "%.1f MB", bytes / 1024.0 / 1024.0)
+    bytes >= 1024L ->
+        String.format(java.util.Locale.US, "%.0f KB", bytes / 1024.0)
+    bytes > 0L -> "$bytes B"
+    else -> "0 B"
 }

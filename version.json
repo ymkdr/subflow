@@ -1,6 +1,6 @@
 {
-  "versionName": "0.5.1",
-  "versionCode": 13,
-  "url": "https://github.com/ymkdr/subflow/releases/download/v0.5.1/SubFlow-0.5.1.apk",
-  "notes": "修复只播放不生成字幕时，未加载字幕提示一直显示的问题：现在只在视频开场显示 2 秒后自动消失。"
+  "versionName": "0.5.2",
+  "versionCode": 14,
+  "url": "https://github.com/ymkdr/subflow/releases/download/v0.5.2/SubFlow-0.5.2.apk",
+  "notes": "新增内置清理缓存：设置 → 存储与模型 可查看并清理临时缓存；不动字幕项目、模型和壁纸，保留未完成生成和录音。"
 }
